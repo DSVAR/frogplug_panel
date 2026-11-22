@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Агент запускается без root и должен атомарно обновлять конфигурации сервисов.
+chown -R frogplug:frogplug \
+  /etc/haproxy /etc/caddy /etc/xray /etc/hysteria /etc/frogplug-agent \
+  /etc/openflux-node /etc/tproxy-server /etc/mtproxy /etc/supervisor/conf.d \
+  /var/lib/frogplug /var/lib/openflux-node
+
 cat > /etc/supervisor/conf.d/mtg.conf <<'EOF'
 [program:mtg]
 command=/usr/local/bin/mtg run /etc/mtg.toml

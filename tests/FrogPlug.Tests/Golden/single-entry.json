@@ -59,6 +59,7 @@
         "realitySettings": {
           "dest": "127.0.0.1:8443",
           "xver": 1,
+          "minClientVer": "1.0.0",
           "serverNames": [
             ""
           ],

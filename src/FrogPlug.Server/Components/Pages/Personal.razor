@@ -119,13 +119,13 @@ else
                 <h2>Telegram (MTProto)</h2>
                 @foreach (var node in MtprotoNodes)
                 {
-                    <a class="personal-button" href="@MtprotoLinks.Tg(node.Domain ?? node.Address, NodePorts.Public, node.MtprotoSecret!)">
+                    <a class="personal-button" href="@MtprotoLinks.Tg(node.MtprotoRouteHost ?? node.Address, NodePorts.Public, node.MtprotoSecret!)">
                         Подключить в Telegram — @node.Name
                     </a>
                     <PersonalLinkRow Badge="MTProto"
                                      Title="@node.Name"
                                      CountryCode="@node.Country"
-                    Link="@MtprotoLinks.Https(node.Domain ?? node.Address, NodePorts.Public, node.MtprotoSecret!)" />
+                                     Link="@MtprotoLinks.Https(node.MtprotoRouteHost ?? node.Address, NodePorts.Public, node.MtprotoSecret!)" />
                 }
             </section>
         }
@@ -151,7 +151,7 @@ else
 @code {
     [Parameter] public string Token { get; set; } = string.Empty;
     private ClientUser? User;
-    private string Title = "VPN";
+    private string Title = "Личное подключение";
     private string SubscriptionUrl = string.Empty;
     private List<WhitelistLink> WhitelistLinks = [];
     private List<Node> MtprotoNodes = [];

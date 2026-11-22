@@ -1,3 +1,4 @@
+using FrogPlug.Core;
 using FrogPlug.Server.Data;
 using FrogPlug.Server.Services;
 
@@ -28,10 +29,42 @@ public sealed class SubscriptionServiceTests
         var links = await service.GetLinks(user);
 
         Assert.Equal(
-            [SubscriptionLinkProtocol.Reality, SubscriptionLinkProtocol.Xhttp],
+            [SubscriptionLinkProtocol.Xhttp, SubscriptionLinkProtocol.Reality],
             links.Select(item => item.Protocol));
         Assert.All(links, item => Assert.StartsWith("vless://" + user.VlessUuid, item.Link));
         Assert.All(links, item => Assert.Equal("CZ", item.CountryCode));
+    }
+
+    [Theory]
+    [InlineData(true, true, MaskMode.OwnDomain, new[] { "Xhttp", "Reality" })]
+    [InlineData(true, false, MaskMode.OwnDomain, new[] { "Reality" })]
+    [InlineData(false, true, MaskMode.OwnDomain, new[] { "Reality" })]
+    [InlineData(true, true, MaskMode.ForeignSite, new[] { "Reality", "Xhttp" })]
+    public async Task Entry_order_preserves_allowed_protocols(
+        bool allowXhttp, bool nodeXhttpEnabled, MaskMode maskMode, string[] expected)
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.MaskMode = maskMode;
+        node.XhttpEnabled = nodeXhttpEnabled;
+        await fixture.Db.SaveChangesAsync();
+        var user = await fixture.Clients.Create(new ClientUserInput(
+            "order", null, AllowReality: true, AllowXhttp: allowXhttp));
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+
+        var links = await service.GetLinks(user);
+
+        Assert.Equal(expected, links.Select(link => link.Protocol.ToString()));
+        Assert.Contains(Uri.EscapeDataString("· Основной"), links[0].Link);
+        if (links.Count > 1)
+        {
+            Assert.Contains(Uri.EscapeDataString("· Резервный"), links[1].Link);
+        }
+        Assert.Equal(links.Count, links.Select(link => link.Protocol).Distinct().Count());
+        if (allowXhttp && nodeXhttpEnabled && maskMode == MaskMode.OwnDomain)
+        {
+            Assert.Contains("security=tls", links[0].Link);
+        }
     }
 
     [Fact]
@@ -48,6 +81,55 @@ public sealed class SubscriptionServiceTests
         var link = Assert.Single(links);
         Assert.Equal(SubscriptionLinkProtocol.Xhttp, link.Protocol);
         Assert.Contains("type=xhttp", link.Link);
+    }
+
+    [Fact]
+    public async Task Xhttp_link_uses_the_mode_selected_on_the_node()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.XhttpMode = "stream-up";
+        await fixture.Db.SaveChangesAsync();
+        var user = await fixture.Clients.Create(new ClientUserInput("xhttp-mode", null));
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+
+        var link = Assert.Single((await service.GetLinks(user))
+            .Where(item => item.Protocol == SubscriptionLinkProtocol.Xhttp));
+
+        Assert.Contains("mode=stream-up", link.Link);
+    }
+
+    [Fact]
+    public async Task Reality_and_xhttp_links_use_the_fingerprint_selected_on_the_node()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.RealityFingerprint = "firefox";
+        await fixture.Db.SaveChangesAsync();
+        var user = await fixture.Clients.Create(new ClientUserInput("fingerprint", null));
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+
+        var links = await service.GetLinks(user);
+
+        Assert.Equal(2, links.Count);
+        Assert.All(links, link => Assert.Contains("&fp=firefox&", link.Link));
+    }
+
+    [Fact]
+    public async Task Hysteria_only_user_receives_hysteria_link()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.HysteriaEnabled = true;
+        await fixture.Db.SaveChangesAsync();
+        var user = await fixture.Clients.Create(new ClientUserInput(
+            "hysteria-only", null, AllowReality: false, AllowXhttp: false, AllowHysteria: true));
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+
+        var link = Assert.Single(await service.GetLinks(user));
+
+        Assert.Equal(SubscriptionLinkProtocol.Hysteria, link.Protocol);
+        Assert.StartsWith($"hysteria2://{user.Id}:{user.VlessUuid}@", link.Link);
     }
 
     [Fact]
@@ -98,9 +180,9 @@ public sealed class SubscriptionServiceTests
         var links = await service.GetLinks(both);
 
         var only = Assert.Single(onlyLinks);
-        Assert.Contains(Uri.EscapeDataString("🇷🇺 white · ru-1 · Reality"), only.Link);
-        Assert.Contains(Uri.EscapeDataString("🇨🇿 both · cz-1 · Reality"), links[0].Link);
-        Assert.Contains(Uri.EscapeDataString("🇷🇺 both · ru-1 · XHTTP"), links.Last().Link);
+        Assert.Contains(Uri.EscapeDataString("🇷🇺 white · ru-1 · Основной"), only.Link);
+        Assert.Contains(Uri.EscapeDataString("🇨🇿 both · cz-1 · Основной"), links[0].Link);
+        Assert.Contains(Uri.EscapeDataString("🇷🇺 both · ru-1 · Резервный"), links.Last().Link);
     }
 
     [Fact]

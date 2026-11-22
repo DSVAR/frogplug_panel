@@ -41,6 +41,21 @@ public sealed class VlessLinksTests
     }
 
     [Fact]
+    public void Xhttp_own_domain_uses_tls_without_reality_params()
+    {
+        var node = Node() with { MaskMode = MaskMode.OwnDomain, Domain = "cdn.example.org" };
+        var link = VlessLinks.Xhttp(node, User(), "R");
+        Assert.Contains("security=tls", link);
+        Assert.Contains("sni=cdn.example.org", link);
+        Assert.Contains("alpn=h2", link);
+        Assert.Contains("type=xhttp", link);
+        Assert.DoesNotContain("pbk=", link);
+        Assert.DoesNotContain("sid=", link);
+        Assert.DoesNotContain("flow=", link);
+        Assert.DoesNotContain("security=reality", link);
+    }
+
+    [Fact]
     public void Remark_is_encoded_with_country_flag()
     {
         var node = Node() with { Name = "N", Country = "CZ" };
@@ -61,7 +76,7 @@ public sealed class VlessLinksTests
     {
         var node = Node() with { Name = "N", Country = "RU" };
         var actual = NodeRemarks.Xhttp(node);
-        Assert.EndsWith("XHTTP", actual);
+        Assert.EndsWith("Резервный", actual);
     }
 
     [Fact]

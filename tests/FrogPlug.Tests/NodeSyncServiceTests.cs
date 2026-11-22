@@ -8,6 +8,28 @@ namespace FrogPlug.Tests;
 public sealed class NodeSyncServiceTests
 {
     [Fact]
+    public async Task Cascade_xhttp_enables_caddy_without_enabling_user_protocol()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var source = AddNode(fixture, "entry", NodeRole.Entry | NodeRole.RuExit, "entry.test");
+        var exit = AddNode(fixture, "exit", NodeRole.Exit, "exit.test");
+        exit.XhttpEnabled = false;
+        await fixture.Db.SaveChangesAsync();
+        var agent = new FakeAgentClient();
+
+        await new NodeSyncService(fixture.Db, agent, fixture.Clock).SyncNode(exit.Id);
+
+        Assert.True(Assert.Single(agent.AppliedCaddy).Request.XhttpEnabled);
+        using var document = JsonDocument.Parse(Assert.Single(agent.AppliedConfigs).Config);
+        var inbound = document.RootElement.GetProperty("inbounds").EnumerateArray()
+            .Single(item => item.GetProperty("tag").GetString() == "vless-xhttp");
+        Assert.Equal([$"node{source.Id}"], inbound.GetProperty("settings")
+            .GetProperty("clients").EnumerateArray()
+            .Select(item => item.GetProperty("email").GetString()!).ToArray());
+        Assert.False(exit.XhttpEnabled);
+    }
+
+    [Fact]
     public async Task Config_contains_only_active_users()
     {
         await using var fixture = await ServiceFixture.CreateAsync();

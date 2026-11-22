@@ -143,6 +143,32 @@ foreach (var network in (builder.Configuration["TrustedProxyNetworks"] ?? string
 
 app.UseForwardedHeaders(forwardedHeaders);
 
+// Подписка обрабатывается до панели и авторизации: клиент не хранит cookie панели.
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path.Value;
+    var prefix = $"{subscriptionPath}/sub/";
+    if (HttpMethods.IsGet(context.Request.Method)
+        && !string.IsNullOrEmpty(subscriptionPath)
+        && !string.IsNullOrWhiteSpace(path)
+        && path.StartsWith(prefix, StringComparison.Ordinal))
+    {
+        var token = path[prefix.Length..];
+        if (!string.IsNullOrWhiteSpace(token) && !token.Contains('/'))
+        {
+            var result = await BuildSubscriptionResponse(
+                token,
+                context.RequestServices.GetRequiredService<SubscriptionService>(),
+                context,
+                context.RequestServices.GetRequiredService<PublicLinkOptions>());
+            await result.ExecuteAsync(context);
+            return;
+        }
+    }
+
+    await next();
+});
+
 if (!string.IsNullOrEmpty(subscriptionPath))
 {
     app.Use(async (context, next) =>
@@ -223,6 +249,7 @@ app.Use(async (context, next) =>
     var isFirstSetupPublic = path == "/setup" || path == "/login" || path == "/health"
         || path.StartsWithSegments("/sub") || path.StartsWithSegments("/u")
         || path.StartsWithSegments("/agent")
+        || path.StartsWithSegments("/internal")
         || path.StartsWithSegments("/_")
         || (path.HasValue && Path.HasExtension(path.Value));
     if (!isFirstSetupPublic)
@@ -242,45 +269,30 @@ app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
-app.MapAgentTunnelEndpoint();
-app.MapAgentDownloadEndpoints(app.Environment, app.Configuration);
-app.MapGet("/sub/{token}", async (string token, SubscriptionService subscriptions, HttpContext context) =>
+// Локальный служебный вызов для аварийного применения через активный туннель агента.
+app.MapPost("/internal/sync-node/{id:int}", async (
+    int id,
+    HttpContext context,
+    NodeSyncService sync,
+    AppDbContext db,
+    CancellationToken cancellationToken) =>
 {
-    if (IsOpenFluxRequest(context.Request))
-    {
-        var transports = OpenFluxSubscriptionRequest.Transports(context.Request);
-        var openFlux = await subscriptions.BuildOpenFlux(token, transports);
-        if (openFlux.User is null)
-        {
-            return Results.NotFound();
-        }
-
-        return Results.Text(openFlux.Body, "application/json; charset=utf-8");
-    }
-
-    var result = await subscriptions.Build(token);
-    if (result.User is null)
+    if (context.Connection.RemoteIpAddress is not { } address || !IPAddress.IsLoopback(address))
     {
         return Results.NotFound();
     }
 
-    var title = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(result.ProfileTitle));
-    context.Response.Headers["profile-title"] = $"base64:{title}";
-    var total = result.User.TrafficLimitBytes ?? 0;
-    var expire = result.User.ExpiresAt is { } expires ? new DateTimeOffset(expires).ToUnixTimeSeconds() : 0;
-    context.Response.Headers["subscription-userinfo"] =
-        $"upload={result.User.UsedUploadBytes}; download={result.User.UsedDownloadBytes}; total={total}; expire={expire}";
-    context.Response.Headers["profile-update-interval"] = result.UpdateHours.ToString();
-    if (!string.IsNullOrWhiteSpace(result.SupportUrl))
-    {
-        context.Response.Headers["support-url"] = result.SupportUrl;
-    }
-    var baseUrl = result.PublicBaseUrl ?? $"{context.Request.Scheme}://{context.Request.Host}{context.Request.PathBase}";
-    baseUrl = app.Services.GetRequiredService<PublicLinkOptions>().GetSubscriptionBaseUrl(baseUrl);
-    context.Response.Headers["profile-web-page-url"] = $"{baseUrl.TrimEnd('/')}/u/{token}";
-    context.Response.Headers["content-disposition"] = $"attachment; filename=\"{result.ProfileTitle}\"";
-    return Results.Text(result.Body, "text/plain; charset=utf-8");
-}).AllowAnonymous().RequireRateLimiting("public");
+    await sync.SyncNode(id, true, cancellationToken);
+    var node = await db.Nodes.FindAsync([id], cancellationToken);
+    return node is null || !string.IsNullOrWhiteSpace(node.LastApplyError)
+        ? Results.Problem(node?.LastApplyError ?? "Нода не найдена", statusCode: StatusCodes.Status502BadGateway)
+        : Results.Ok(new { node = node.Name, applied = true });
+}).AllowAnonymous();
+app.MapAgentTunnelEndpoint();
+app.MapAgentDownloadEndpoints(app.Environment, app.Configuration);
+app.MapGet("/sub/{token}", BuildSubscriptionResponse)
+    .AllowAnonymous()
+    .RequireRateLimiting("public");
 app.MapPost("/logout", async (HttpContext context, AuditService audit) =>
 {
     var login = context.User.Identity?.Name ?? "неизвестный";
@@ -300,6 +312,48 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.Run();
+
+static async Task<IResult> BuildSubscriptionResponse(
+    string token,
+    SubscriptionService subscriptions,
+    HttpContext context,
+    PublicLinkOptions publicLinks)
+{
+    if (IsOpenFluxRequest(context.Request))
+    {
+        var transports = OpenFluxSubscriptionRequest.Transports(context.Request);
+        var openFlux = await subscriptions.BuildOpenFlux(token, transports);
+        return openFlux.User is null
+            ? Results.NotFound()
+            : Results.Text(openFlux.Body, "application/json; charset=utf-8");
+    }
+
+    var result = await subscriptions.Build(token);
+    if (result.User is null)
+    {
+        return Results.NotFound();
+    }
+
+    var title = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(result.ProfileTitle));
+    context.Response.Headers["profile-title"] = $"base64:{title}";
+    var total = result.User.TrafficLimitBytes ?? 0;
+    var expire = result.User.ExpiresAt is { } expires ? new DateTimeOffset(expires).ToUnixTimeSeconds() : 0;
+    context.Response.Headers["subscription-userinfo"] =
+        $"upload={result.User.UsedUploadBytes}; download={result.User.UsedDownloadBytes}; total={total}; expire={expire}";
+    context.Response.Headers["profile-update-interval"] = result.UpdateHours.ToString();
+    if (!string.IsNullOrWhiteSpace(result.SupportUrl))
+    {
+        context.Response.Headers["support-url"] = result.SupportUrl;
+    }
+
+    var baseUrl = result.PublicBaseUrl ?? $"{context.Request.Scheme}://{context.Request.Host}{context.Request.PathBase}";
+    baseUrl = publicLinks.GetSubscriptionBaseUrl(baseUrl);
+    context.Response.Headers["profile-web-page-url"] = $"{baseUrl.TrimEnd('/')}/u/{token}";
+    var encodedFileName = Uri.EscapeDataString(result.ProfileTitle);
+    context.Response.Headers["content-disposition"] =
+        $"attachment; filename=\"subscription\"; filename*=UTF-8''{encodedFileName}";
+    return Results.Text(result.Body, "text/plain; charset=utf-8");
+}
 
 static bool IsOpenFluxRequest(HttpRequest request)
 {

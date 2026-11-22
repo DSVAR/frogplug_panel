@@ -10,9 +10,16 @@ public static class VlessLinks
             + $"&sid={Uri.EscapeDataString(node.RealityShortId)}&type=tcp#{Uri.EscapeDataString(remark)}";
     }
 
-    // XHTTP идёт поверх Reality: обычное TLS-рукопожатие к домену режет DPI, а Reality проходит.
+    // XHTTP: свой домен использует TLS, чужой — Reality.
     public static string Xhttp(NodeSpec node, UserSpec user, string remark)
     {
+        if (node.MaskMode == MaskMode.OwnDomain)
+        {
+            var domain = Uri.EscapeDataString(node.Domain ?? string.Empty);
+            return $"vless://{user.VlessUuid}@{node.Address}:{NodePorts.Public}?encryption=none&security=tls"
+                + $"&sni={domain}&alpn=h2&fp={Uri.EscapeDataString(node.RealityFingerprint)}"
+                + $"&type=xhttp&path={Uri.EscapeDataString(node.XhttpPath)}&mode={Uri.EscapeDataString(node.XhttpMode)}#{Uri.EscapeDataString(remark)}";
+        }
         var sni = Uri.EscapeDataString(RealitySni(node));
         return $"vless://{user.VlessUuid}@{node.Address}:{NodePorts.Public}?encryption=none&security=reality"
             + $"&sni={sni}&fp={Uri.EscapeDataString(node.RealityFingerprint)}&pbk={Uri.EscapeDataString(node.RealityPublicKey)}"

@@ -23,6 +23,23 @@ public static class XrayConfigBuilder
         };
         // Настройка входа Reality.
         var hasUserRealityInbound = self.RealityEnabled && self.HasRole("Entry");
+        var userXhttp = self.XhttpEnabled && self.HasRole("Entry") &&
+            (self.MaskMode == MaskMode.ForeignSite || !string.IsNullOrWhiteSpace(self.Domain));
+        var cascadeNeedsXhttp = self.MaskMode == MaskMode.OwnDomain
+            && !string.IsNullOrWhiteSpace(self.Domain) && cascadeNodes.Length > 0;
+        var xhttpInbound = userXhttp || cascadeNeedsXhttp;
+        var xhttpClients = new List<object>();
+        if (userXhttp)
+        {
+            xhttpClients.AddRange(activeUsers
+                .Where(user => user.IsEnabled && user.AllowXhttp)
+                .Select(user => new { id = user.VlessUuid, email = $"u{user.Id}" }));
+        }
+        if (cascadeNeedsXhttp)
+        {
+            xhttpClients.AddRange(cascadeNodes
+                .Select(node => new { id = node.CascadeUuid, email = $"node{node.Id}" }));
+        }
         var realityClients = new List<object>();
         if (hasUserRealityInbound)
         {
@@ -35,10 +52,9 @@ public static class XrayConfigBuilder
         realityClients.AddRange(cascadeNodes
             .Select(node => new { id = node.CascadeUuid, email = $"node{node.Id}", flow = "xtls-rprx-vision" }));
 
-        if (hasUserRealityInbound || cascadeNodes.Length > 0)
+        // XHTTP использует Reality-транспорт и при отключённом протоколе Reality.
+        if (hasUserRealityInbound || xhttpInbound || cascadeNodes.Length > 0)
         {
-            var xhttpInbound = self.XhttpEnabled && self.HasRole("Entry") &&
-                (self.MaskMode == MaskMode.ForeignSite || !string.IsNullOrWhiteSpace(self.Domain));
             // XHTTP внутри Reality через fallback.
             object realitySettingsBlock = xhttpInbound
                 ? new { clients = realityClients, decryption = "none", fallbacks = new[] { new { dest = NodePorts.Xhttp } } }
@@ -59,6 +75,8 @@ public static class XrayConfigBuilder
                     {
                         dest = RealityDestination(self),
                         xver = self.MaskMode == MaskMode.OwnDomain ? 1 : 0,
+                        // Совместимость Reality с клиентами sing-box.
+                        minClientVer = "1.0.0",
                         serverNames = new[] { RealityServerName(self) },
                         privateKey = self.RealityPrivateKey,
                         shortIds = new[] { self.RealityShortId }
@@ -76,16 +94,14 @@ public static class XrayConfigBuilder
                     protocol = "vless",
                     settings = new
                     {
-                        clients = activeUsers
-                            .Where(user => user.IsEnabled && user.AllowXhttp)
-                            .Select(user => new { id = user.VlessUuid, email = $"u{user.Id}" }),
+                        clients = xhttpClients,
                         decryption = "none"
                     },
                     streamSettings = new
                     {
                         network = "xhttp",
                         security = "none",
-                        xhttpSettings = new { path = self.XhttpPath, mode = self.XhttpMode }
+                        xhttpSettings = new { path = self.XhttpPath, mode = "auto" }
                     },
                     sniffing = new { enabled = true, destOverride = new[] { "http", "tls", "quic" }, routeOnly = true }
                 });
@@ -121,6 +137,40 @@ public static class XrayConfigBuilder
         {
             var id = int.Parse(target[5..]);
             var node = enabledNodes.First(item => item.Id == id);
+            // Служебный XHTTP-каскад.
+            if (node.MaskMode == MaskMode.OwnDomain && !string.IsNullOrWhiteSpace(node.Domain))
+            {
+                outbounds.Add(new
+                {
+                    tag = target,
+                    protocol = "vless",
+                    settings = new
+                    {
+                        vnext = new[]
+                        {
+                            new
+                            {
+                                address = node.Address,
+                                port = NodePorts.Public,
+                                users = new[] { new { id = self.CascadeUuid, encryption = "none" } }
+                            }
+                        }
+                    },
+                    streamSettings = new
+                    {
+                        network = "xhttp",
+                        security = "tls",
+                        tlsSettings = new
+                        {
+                            serverName = node.Domain,
+                            alpn = new[] { "h2" },
+                            fingerprint = node.RealityFingerprint
+                        },
+                        xhttpSettings = new { path = node.XhttpPath, mode = "stream-one" }
+                    }
+                });
+                continue;
+            }
             outbounds.Add(new
             {
                 tag = target,
@@ -196,6 +246,12 @@ public static class XrayConfigBuilder
         {
             routingRules.Add(ToDefaultExitRule(ResolveRouteTarget("role:Exit", self, enabledNodes, rolePools)));
         }
+        else if (self.HasRole("Entry") && !self.HasRole("WhitelistEntry"))
+        {
+            // Для Entry-нод без RuExit тоже отправляем оставшийся клиентский трафик в Exit-пул.
+            routingRules.Add(ToDefaultExitRule(ResolveRouteTarget("role:Exit", self, enabledNodes, rolePools)));
+        }
+
         var routing = new Dictionary<string, object>
         {
             ["domainStrategy"] = "IPIfNonMatch",
@@ -234,7 +290,7 @@ public static class XrayConfigBuilder
             config["observatory"] = new
             {
                 subjectSelector = balancers.SelectMany(item => item.selector).ToArray(),
-                probeUrl = "https://www.gstatic.com/generate_204",
+                probeUrl = "https://cp.cloudflare.com/generate_204",
                 probeInterval = "10s",
                 enableConcurrency = true
             };

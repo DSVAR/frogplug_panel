@@ -80,27 +80,22 @@
                     <td>
                         <div class="action-buttons">
                             <button class="small-button" type="button" @onclick="(() => OpenEdit(node))">
-                                Изменить
+                                Настроить
                             </button>
                             <button class="small-button" type="button" @onclick="(() => OpenInstall(node))">
                                 Подключить
                             </button>
-                            <a class="small-button" href="nodes/@node.Id">Детали</a>
-                            <button class="small-button" type="button" @onclick="(() => ApplyConfig(node))">
-                                Применить конфиг
-                            </button>
-                            <button class="small-button" type="button" @onclick="(() => OpenXrayUpdate(node))">
-                                Обновить Xray
-                            </button>
-                            <button class="small-button" type="button" @onclick="(() => UpdateGeo(node))">
-                                Обновить geo
-                            </button>
-                            <button class="small-button" type="button" @onclick="(() => OpenConfig(node))">
-                                Конфиг Xray
-                            </button>
-                            <button class="small-button danger-button" type="button" @onclick="(() => AskDelete(node))">
-                                Удалить
-                            </button>
+                            <a class="small-button" href="nodes/@node.Id">Состояние</a>
+                            <details class="node-actions-more">
+                                <summary>Обслуживание</summary>
+                                <div class="action-buttons node-actions-menu">
+                                    <button class="small-button" type="button" @onclick="(() => ApplyConfig(node))">Применить конфигурацию</button>
+                                    <button class="small-button" type="button" @onclick="(() => OpenXrayUpdate(node))">Обновить Xray</button>
+                                    <button class="small-button" type="button" @onclick="(() => UpdateGeo(node))">Обновить geo-данные</button>
+                                    <button class="small-button" type="button" @onclick="(() => OpenConfig(node))">Посмотреть конфигурацию</button>
+                                    <button class="small-button danger-button" type="button" @onclick="(() => AskDelete(node))">Удалить ноду</button>
+                                </div>
+                            </details>
                         </div>
                     </td>
                 </tr>

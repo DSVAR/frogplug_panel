@@ -34,6 +34,7 @@ public sealed record NodeInput(
     bool HysteriaEnabled = false,
     int HysteriaPort = NodePorts.Hysteria,
     string RealityFingerprint = "chrome",
+    // Для прямого Reality Xray сам выбирает stream-one без избыточных HTTP-сессий.
     string XhttpMode = "auto",
     bool HysteriaObfsEnabled = true,
     string? XhttpPath = null);

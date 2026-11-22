@@ -53,28 +53,51 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                 continue;
             }
 
-            if (!whitelist && !user.AllowReality && !user.AllowXhttp)
+            if (!whitelist && !user.AllowReality && !user.AllowXhttp && !user.AllowHysteria)
             {
                 continue;
             }
 
             var spec = ToSpec(node);
-            if (node.RealityEnabled && (whitelist || user.AllowReality))
+            var xhttpFirst = node.MaskMode == MaskMode.OwnDomain
+                && user.AllowXhttp && node.XhttpEnabled
+                && !string.IsNullOrWhiteSpace(node.Domain);
+
+            void AddReality(bool primary)
             {
+                if (!node.RealityEnabled || !(whitelist || user.AllowReality))
+                {
+                    return;
+                }
                 links.Add(new SubscriptionLinkEntry(
                     SubscriptionLinkProtocol.Reality,
                     node.Name,
                     node.Country,
-                    VlessLinks.Reality(spec, userSpec, NodeRemarks.Reality(spec, user.Name, entryCount > 1))));
+                    VlessLinks.Reality(spec, userSpec, NodeRemarks.Reality(spec, user.Name, entryCount > 1, primary))));
             }
 
-            if (user.AllowXhttp && node.XhttpEnabled)
+            void AddXhttp(bool primary)
             {
+                if (!user.AllowXhttp || !node.XhttpEnabled)
+                {
+                    return;
+                }
                 links.Add(new SubscriptionLinkEntry(
                     SubscriptionLinkProtocol.Xhttp,
                     node.Name,
                     node.Country,
-                    VlessLinks.Xhttp(spec, userSpec, NodeRemarks.Xhttp(spec, user.Name, entryCount > 1))));
+                    VlessLinks.Xhttp(spec, userSpec, NodeRemarks.Xhttp(spec, user.Name, entryCount > 1, primary))));
+            }
+
+            if (xhttpFirst)
+            {
+                AddXhttp(true);
+                AddReality(false);
+            }
+            else
+            {
+                AddReality(true);
+                AddXhttp(false);
             }
 
             if (user.AllowHysteria && node.HysteriaEnabled)
@@ -215,6 +238,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
         RealityPort = node.RealityPort,
         MaskMode = node.MaskMode,
         RealitySni = node.RealitySni ?? string.Empty,
+        RealityFingerprint = node.RealityFingerprint,
         WhitelistExitNodeId = node.WhitelistExitNodeId,
         RealityPrivateKey = node.RealityPrivateKey,
         RealityPublicKey = node.RealityPublicKey,
@@ -222,6 +246,8 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
         RealityServerName = node.RealityServerName,
         RealityDest = node.RealityDest,
         XhttpPath = node.XhttpPath,
+        // Режим XHTTP должен попасть в ссылку подписки, иначе клиент получит значение auto.
+        XhttpMode = node.XhttpMode,
         XhttpEnabled = node.XhttpEnabled,
         CascadeUuid = node.CascadeUuid
     };

@@ -14,7 +14,7 @@
 </div>
 <button class="primary-button" @onclick="OpenCreate">Добавить правило</button>
 </div>
-<section class="panel table-wrap">
+<section class="panel table-wrap routing-rules-panel">
 <table class="data-table">
 <thead>
 <tr>
@@ -54,11 +54,13 @@
 </tbody>
 </table>
 </section>
-<section class="panel">
+<section class="panel routing-final-route">
 <strong>Финальный маршрут MAIN</strong>
 <p class="muted">Все сайты, не совпавшие с правилами RU, направляются в: @ExitLabel</p>
 </section>
-<button class="secondary-button" @onclick="Seed">Восстановить правила по умолчанию</button>
+<div class="routing-actions">
+    <button class="secondary-button" @onclick="Seed">Восстановить правила по умолчанию</button>
+</div>
 <Modal Title="@(EditingId is null ? "Новое правило" : "Изменить правило")" Visible="EditVisible" OnClose="CloseEdit">
 <Body>
 @if (!string.IsNullOrWhiteSpace(Error))

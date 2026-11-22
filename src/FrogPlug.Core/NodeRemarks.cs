@@ -4,21 +4,21 @@ public static class NodeRemarks
 {
     public static string Reality(NodeSpec node) => Reality(node, string.Empty, false);
 
-    public static string Reality(NodeSpec node, string userName, bool includeNode)
+    public static string Reality(NodeSpec node, string userName, bool includeNode, bool primary = true)
     {
-        return Build(node, userName, "Reality", includeNode);
+        return Build(node, userName, primary ? "Основной" : "Резервный", includeNode);
     }
 
     public static string Xhttp(NodeSpec node) => Xhttp(node, string.Empty, false);
 
-    public static string Xhttp(NodeSpec node, string userName, bool includeNode)
+    public static string Xhttp(NodeSpec node, string userName, bool includeNode, bool primary = false)
     {
-        return Build(node, userName, "XHTTP", includeNode);
+        return Build(node, userName, primary ? "Основной" : "Резервный", includeNode);
     }
 
     public static string Hysteria(NodeSpec node, string userName, bool includeNode)
     {
-        return Build(node, userName, "Hysteria2", includeNode);
+        return Build(node, userName, "Дополнительный", includeNode);
     }
 
     public static string Mtproto(NodeSpec node, string userName, bool includeNode)

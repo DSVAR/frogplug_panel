@@ -74,7 +74,10 @@ public sealed class NodeMonitor(
 
         var hour = new DateTime(UtcNow.Year, UtcNow.Month, UtcNow.Day, UtcNow.Hour, 0, 0, DateTimeKind.Unspecified);
         var nextHour = hour.AddHours(1);
-        var hourly = await db.TrafficHourly.FirstOrDefaultAsync(item => item.Date >= hour && item.Date < nextHour);
+        // Один проход собирает статистику со всех нод до сохранения в БД.
+        // Поэтому сначала учитываем строку, уже добавленную в текущий DbContext.
+        var hourly = db.TrafficHourly.Local.FirstOrDefault(item => item.Date == hour)
+            ?? await db.TrafficHourly.FirstOrDefaultAsync(item => item.Date >= hour && item.Date < nextHour);
         if (hourly is null)
         {
             hourly = new TrafficHourly { Date = hour };
@@ -95,8 +98,10 @@ public sealed class NodeMonitor(
                 continue;
             }
 
-            var userDaily = await db.UserTrafficDaily.FirstOrDefaultAsync(
-                item => item.UserId == userId && item.Date == date);
+            var userDaily = db.UserTrafficDaily.Local.FirstOrDefault(
+                item => item.UserId == userId && item.Date == date)
+                ?? await db.UserTrafficDaily.FirstOrDefaultAsync(
+                    item => item.UserId == userId && item.Date == date);
             if (userDaily is null)
             {
                 userDaily = new UserTrafficDaily { UserId = userId, Date = date };

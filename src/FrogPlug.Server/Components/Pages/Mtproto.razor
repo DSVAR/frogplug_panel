@@ -58,8 +58,8 @@
                         }
                         @if (node.MtprotoSecret is not null)
                         {
-                            <button class="small-button" type="button" @onclick="(() => ShowSecret(node.Id))">
-                                Показать
+                            <button class="small-button" type="button" @onclick="(() => ToggleSecret(node.Id))">
+                                @(VisibleSecrets.Contains(node.Id) ? "Скрыть" : "Показать")
                             </button>
                         }
                     </td>
@@ -138,9 +138,12 @@
         await Load();
     }
 
-    private void ShowSecret(int nodeId)
+    private void ToggleSecret(int nodeId)
     {
-        VisibleSecrets.Add(nodeId);
+        if (!VisibleSecrets.Add(nodeId))
+        {
+            VisibleSecrets.Remove(nodeId);
+        }
     }
 
     private void AskRegenerate(Node node)
@@ -169,8 +172,9 @@
 
     private void OpenLinks(Node node)
     {
-        TgLink = MtprotoLinks.Tg(node.Domain ?? node.Address, NodePorts.Public, node.MtprotoSecret!);
-        HttpsLink = MtprotoLinks.Https(node.Domain ?? node.Address, NodePorts.Public, node.MtprotoSecret!);
+        var host = node.MtprotoRouteHost ?? node.Address;
+        TgLink = MtprotoLinks.Tg(host, NodePorts.Public, node.MtprotoSecret!);
+        HttpsLink = MtprotoLinks.Https(host, NodePorts.Public, node.MtprotoSecret!);
         LinksVisible = true;
     }
 

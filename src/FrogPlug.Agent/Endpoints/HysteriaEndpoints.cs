@@ -16,6 +16,6 @@ public static class HysteriaEndpoints
         CancellationToken token)
     {
         var result = await manager.ApplyAsync(request, token);
-        return result.Success ? Results.Ok() : Results.BadRequest(new { error = result.Error });
+        return result.Success ? Results.Ok(result) : Results.BadRequest(new { error = result.Error });
     }
 }

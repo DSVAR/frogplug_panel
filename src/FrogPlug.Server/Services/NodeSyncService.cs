@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FrogPlug.Core;
 using FrogPlug.Server.Data;
 using Microsoft.EntityFrameworkCore;
@@ -50,12 +51,16 @@ public sealed class NodeSyncService(
                 docsHost = string.Equals(node.Domain, panelDomain, StringComparison.OrdinalIgnoreCase)
                     ? docsHost
                     : null;
+                using var configDocument = JsonDocument.Parse(config);
+                var xhttpEnabled = configDocument.RootElement.GetProperty("inbounds")
+                    .EnumerateArray().Any(inbound =>
+                        inbound.TryGetProperty("tag", out var tag) && tag.GetString() == "vless-xhttp");
                 await agent.ApplyCaddy(
                     node,
                     new CaddyApplyRequest(
                         node.Domain!,
                         node.XhttpPath,
-                        XhttpEnabled: node.XhttpEnabled,
+                        XhttpEnabled: xhttpEnabled,
                         MtprotoHost: node.MtprotoEnabled ? node.MtprotoRouteHost : null,
                         TgWebEnabled: node.TgWebEnabled,
                         DocsHost: docsHost),
@@ -100,7 +105,10 @@ public sealed class NodeSyncService(
 
     public async Task SyncAll(CancellationToken cancellationToken = default)
     {
-        var ids = await db.Nodes.Where(item => item.IsEnabled).Select(item => item.Id).ToListAsync(cancellationToken);
+        var ids = await db.Nodes.Where(item => item.IsEnabled)
+            .OrderBy(item => item.Role.HasFlag(NodeRole.Entry))
+            .ThenBy(item => item.Id)
+            .Select(item => item.Id).ToListAsync(cancellationToken);
         foreach (var id in ids)
         {
             await SyncNode(id, cancellationToken);
@@ -168,7 +176,7 @@ public sealed class NodeSyncService(
                 node.Domain ?? string.Empty,
                 node.HysteriaPort,
                 users,
-                node.HysteriaObfsEnabled ? HysteriaLinks.ObfsPassword(node.CascadeUuid) : null,
+                null, // salamander obfs вызывает обрывы через ~1 мин в Happ
                 node.RealitySni),
             cancellationToken);
         if (result?.Success == true && !string.IsNullOrWhiteSpace(result.PinSha256))

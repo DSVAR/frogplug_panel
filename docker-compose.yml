@@ -11,7 +11,7 @@ services:
       context: .
       dockerfile: deploy/docker/node/Dockerfile
       args:
-        XRAY_VERSION: ${XRAY_VERSION:-v25.10.15}
+        XRAY_VERSION: ${XRAY_VERSION:-v26.7.28}
         CADDY_VERSION: ${CADDY_VERSION}
         CADDY_SHA256_AMD64: ${CADDY_SHA256_AMD64}
         CADDY_SHA256_ARM64: ${CADDY_SHA256_ARM64}

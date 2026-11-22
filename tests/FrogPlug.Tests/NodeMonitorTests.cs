@@ -79,6 +79,30 @@ public sealed class NodeMonitorTests
     }
 
     [Fact]
+    public async Task Multiple_nodes_share_one_hourly_and_user_daily_row()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var user = AddUser(fixture, "one");
+        var first = AddNode(fixture, "first");
+        var second = AddNode(fixture, "second");
+        await fixture.Db.SaveChangesAsync();
+        var agent = new FakeAgentClient();
+        agent.Stats[first.Name] = new TrafficStats(new Dictionary<string, TrafficStat> { ["u1"] = new(10, 20) });
+        agent.Stats[second.Name] = new TrafficStats(new Dictionary<string, TrafficStat> { ["u1"] = new(30, 40) });
+
+        await new NodeMonitor(fixture.Db, agent, fixture.Clock).CollectOnce();
+
+        var hourly = await fixture.Db.TrafficHourly.SingleAsync();
+        var userDaily = await fixture.Db.UserTrafficDaily.SingleAsync();
+        Assert.Equal(40, hourly.UpBytes);
+        Assert.Equal(60, hourly.DownBytes);
+        Assert.Equal(40, userDaily.UpBytes);
+        Assert.Equal(60, userDaily.DownBytes);
+        Assert.Equal(40, user.UsedUploadBytes);
+        Assert.Equal(60, user.UsedDownloadBytes);
+    }
+
+    [Fact]
     public async Task Status_is_saved_and_marks_node_online()
     {
         await using var fixture = await ServiceFixture.CreateAsync();

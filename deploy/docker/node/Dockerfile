@@ -68,7 +68,7 @@ RUN set -eux; \
 FROM debian:bookworm-slim
 
 ARG TARGETARCH
-ARG XRAY_VERSION=v25.10.15
+ARG XRAY_VERSION=v26.7.28
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends haproxy supervisor ca-certificates curl libcap2-bin unzip libicu72 \

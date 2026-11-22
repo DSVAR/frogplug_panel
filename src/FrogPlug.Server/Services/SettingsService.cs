@@ -19,7 +19,13 @@ public sealed class SettingsService(AppDbContext db)
 
     public Task<string> GetProfileTitle()
     {
-        return Get("ProfileTitle").ContinueWith(task => task.Result ?? "VPN");
+        return Get("ProfileTitle").ContinueWith(task =>
+        {
+            var title = task.Result;
+            return string.IsNullOrWhiteSpace(title) || string.Equals(title, "VPN", StringComparison.OrdinalIgnoreCase)
+                ? "Личное подключение"
+                : title;
+        });
     }
 
     public Task<string?> GetSupportUrl()

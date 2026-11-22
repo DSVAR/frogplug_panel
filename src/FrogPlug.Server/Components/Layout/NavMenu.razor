@@ -4,8 +4,8 @@
 <div class="sidebar-brand">
     <span class="ava"><Icon Name="overview" /></span>
     <a class="brand-link" href="./">
-        <span class="brand-name">FrogPlug Panel</span>
-        <span class="brand-sub">Xray · @NodeCount @Plural.Ru(NodeCount, "нода", "ноды", "нод")</span>
+        <span class="brand-name">@($"FrogPlug Panel · v{PanelVersion}")</span>
+        <span class="brand-sub">@NodeCount @Plural.Ru(NodeCount, "нода", "ноды", "нод")</span>
     </a>
 </div>
 <nav class="sidebar-nav">
@@ -40,6 +40,7 @@
 @code {
     private int NodeCount { get; set; }
     private int UserCount { get; set; }
+    private static string PanelVersion => typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "dev";
 
     protected override async Task OnInitializedAsync()
     {

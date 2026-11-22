@@ -33,8 +33,8 @@ public sealed class NodeAdvancedSettingsTests
             + "&sni=vpn.example&fp=firefox&pbk=pk&sid=ab12&type=tcp#R",
             reality);
         Assert.Equal(
-            "vless://11111111-1111-1111-1111-111111111111@203.0.113.5:443?encryption=none&security=reality"
-            + "&sni=vpn.example&fp=firefox&pbk=pk&sid=ab12&type=xhttp&path=%2Fp&mode=stream-one#X",
+            "vless://11111111-1111-1111-1111-111111111111@203.0.113.5:443?encryption=none&security=tls"
+            + "&sni=vpn.example&alpn=h2&fp=firefox&type=xhttp&path=%2Fp&mode=stream-one#X",
             xhttp);
     }
 

@@ -61,14 +61,17 @@ public sealed class MtgManager(
                 request.Port,
                 request.FrontingPort,
                 request.FrontingHost);
-            if (await FileContent.EqualsNormalizedAsync(files, ConfigPath, content, cancellationToken))
+            var unchanged = await FileContent.EqualsNormalizedAsync(files, ConfigPath, content, cancellationToken);
+            if (!files.FileExists(options.Value.MtgBinary))
             {
-                return new MtgResult(true);
+                await InstallAsync(request, cancellationToken);
             }
 
-            await InstallAsync(request, cancellationToken);
-            await files.WriteTextAsync(ConfigPath, content, cancellationToken);
-            await runner.RunAsync("chmod", ["600", ConfigPath], TimeSpan.FromSeconds(10), cancellationToken);
+            if (!unchanged)
+            {
+                await files.WriteTextAsync(ConfigPath, content, cancellationToken);
+                await runner.RunAsync("chmod", ["600", ConfigPath], TimeSpan.FromSeconds(10), cancellationToken);
+            }
             if (string.Equals(options.Value.ServiceMode, "systemd", StringComparison.OrdinalIgnoreCase))
             {
                 await files.WriteTextAsync(UnitPath, BuildUnit(options.Value.MtgBinary), cancellationToken);

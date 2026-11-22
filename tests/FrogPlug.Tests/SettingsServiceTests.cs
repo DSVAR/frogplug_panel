@@ -8,7 +8,7 @@ public sealed class SettingsServiceTests
     public async Task Defaults_are_returned()
     {
         await using var fixture = await ServiceFixture.CreateAsync();
-        Assert.Equal("VPN", await fixture.Settings.GetProfileTitle());
+        Assert.Equal("Личное подключение", await fixture.Settings.GetProfileTitle());
         Assert.Equal(12, await fixture.Settings.GetSubscriptionUpdateHours());
     }
 
@@ -20,6 +20,15 @@ public sealed class SettingsServiceTests
         await fixture.Settings.SetPublicBaseUrl("https://example.com");
         Assert.Equal("Панель", await fixture.Settings.GetProfileTitle());
         Assert.Equal("https://example.com", await fixture.Settings.GetPublicBaseUrl());
+    }
+
+    [Fact]
+    public async Task Legacy_default_title_is_replaced()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        await fixture.Settings.SetProfileTitle("VPN");
+
+        Assert.Equal("Личное подключение", await fixture.Settings.GetProfileTitle());
     }
 
     [Fact]

@@ -32,6 +32,57 @@ public sealed class XrayConfigBuilderTests
     }
 
     [Fact]
+    public void Exit_cascade_works_when_user_xhttp_disabled()
+    {
+        var entry = Node(1, "Entry, RuExit");
+        var exit = Node(2, "Exit") with
+        {
+            MaskMode = MaskMode.OwnDomain, Domain = "exit.example",
+            XhttpEnabled = false, XhttpPath = "/svc"
+        };
+        var users = new[] { new UserSpec { Id = 7, VlessUuid = Guid.NewGuid(), IsEnabled = true, AllowXhttp = true } };
+        var config = JsonNode.Parse(XrayConfigBuilder.Build(exit, [entry, exit], users, []))!.AsObject();
+        var inbounds = config["inbounds"]!.AsArray();
+        var xhttp = Assert.Single(inbounds, item => (string?)item!["tag"] == "vless-xhttp")!;
+        var client = Assert.Single(xhttp["settings"]!["clients"]!.AsArray())!;
+        Assert.Equal("node1", (string?)client["email"]);
+        Assert.Equal(entry.CascadeUuid.ToString(), (string?)client["id"]);
+        Assert.Null(client["flow"]);
+        Assert.Equal("auto", (string?)xhttp["streamSettings"]!["xhttpSettings"]!["mode"]);
+        Assert.Equal(["node1"], Emails(inbounds, "vless-reality"));
+        var cascadeRule = RoutingRules(config).Single(rule => rule!["user"] is not null)!;
+        Assert.Equal("direct", (string?)cascadeRule["outboundTag"]);
+    }
+
+    [Fact]
+    public void OwnDomain_outbound_xhttp_and_ForeignSite_outbound_reality()
+    {
+        var self = Node(1, "Entry, RuExit");
+        var foreign = Node(2, "Exit") with { MaskMode = MaskMode.ForeignSite };
+        var own = Node(3, "Exit") with
+        {
+            MaskMode = MaskMode.OwnDomain, Domain = "own.example", XhttpPath = "/svc"
+        };
+        var outbounds = Config(self, [self, foreign, own], [])["outbounds"]!.AsArray();
+        var ownOut = outbounds.Single(o => (string?)o!["tag"] == "node-3")!;
+        var stream = ownOut["streamSettings"]!;
+        var destination = ownOut["settings"]!["vnext"]![0]!;
+        var user = destination["users"]![0]!;
+        Assert.Equal("xhttp", (string?)stream["network"]);
+        Assert.Equal("tls", (string?)stream["security"]);
+        Assert.Equal("own.example", (string?)stream["tlsSettings"]!["serverName"]);
+        Assert.Equal("h2", (string?)stream["tlsSettings"]!["alpn"]![0]);
+        Assert.Equal("stream-one", (string?)stream["xhttpSettings"]!["mode"]);
+        Assert.Equal(own.Address, (string?)destination["address"]);
+        Assert.Equal(443, (int)destination["port"]!);
+        Assert.Equal(self.CascadeUuid.ToString(), (string?)user["id"]);
+        Assert.Null(user["flow"]);
+        var other = outbounds.Single(o => (string?)o!["tag"] == "node-2")!;
+        Assert.Equal("reality", (string?)other["streamSettings"]!["security"]);
+        Assert.Equal("xtls-rprx-vision", (string?)other["settings"]!["vnext"]![0]!["users"]![0]!["flow"]);
+    }
+
+    [Fact]
     public void No_api_outbound()
     {
         var config = Config(Node(1), [Node(1)], []);
@@ -111,6 +162,16 @@ public sealed class XrayConfigBuilderTests
     }
 
     [Fact]
+    public void Reality_accepts_sing_box_client_versions()
+    {
+        var config = Config(Node(1), [Node(1)], []);
+        var reality = Assert.Single(config["inbounds"]!.AsArray(),
+            inbound => (string?)inbound!["tag"] == "vless-reality")!;
+
+        Assert.Equal("1.0.0", (string?)reality["streamSettings"]!["realitySettings"]!["minClientVer"]);
+    }
+
+    [Fact]
     public void Xhttp_requires_domain()
     {
         var config = Config(Node(1), [Node(1)], []);
@@ -123,6 +184,20 @@ public sealed class XrayConfigBuilderTests
         var node = Node(1) with { Domain = "vpn.example" };
         var config = Config(node, [node], []);
         Assert.Contains(config["inbounds"]!.AsArray(), item => (string?)item!["tag"] == "vless-xhttp");
+    }
+
+    [Fact]
+    public void Xhttp_only_entry_keeps_reality_transport_without_reality_users()
+    {
+        var node = Node(1) with { Domain = "vpn.example", RealityEnabled = false };
+        var user = new UserSpec { Id = 1, VlessUuid = Guid.NewGuid(), AllowXhttp = true };
+        var config = JsonNode.Parse(XrayConfigBuilder.Build(node, [node], [user], []))!;
+        var inbounds = config["inbounds"]!.AsArray();
+        var transport = Assert.Single(inbounds, item => (string?)item!["tag"] == "vless-reality")!;
+
+        Assert.Empty(transport["settings"]!["clients"]!.AsArray());
+        Assert.Equal(NodePorts.Xhttp, (int)transport["settings"]!["fallbacks"]![0]!["dest"]!);
+        Assert.Equal(["u1"], Emails(inbounds, "vless-xhttp"));
     }
 
     [Fact]

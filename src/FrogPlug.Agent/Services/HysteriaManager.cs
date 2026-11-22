@@ -38,6 +38,16 @@ public sealed class HysteriaManager(
 
         var content = HysteriaConfigBuilder.Build(certificate, key, request.Port, request.Users, request.ObfsPassword);
         var unchanged = await FileContent.EqualsNormalizedAsync(files, ConfigPath, content, cancellationToken);
+        if (string.Equals(options.Value.ServiceMode, "systemd", StringComparison.OrdinalIgnoreCase))
+        {
+            // Обновляем unit даже при неизменном конфиге: в нём могут быть новые capabilities.
+            await files.WriteTextAsync(UnitPath, BuildUnit(), cancellationToken);
+            await services.ReloadManagerAsync(cancellationToken);
+            if (files.FileExists(ConfigPath))
+            {
+                await runner.RunAsync("chown", ["frogplug:frogplug", ConfigPath], TimeSpan.FromSeconds(10), cancellationToken);
+            }
+        }
         if (unchanged)
         {
             // После перезапуска контейнера конфиг на месте, а процесс не запущен — поднимаем его.
@@ -58,8 +68,8 @@ public sealed class HysteriaManager(
         await runner.RunAsync("chmod", ["600", ConfigPath], TimeSpan.FromSeconds(10), cancellationToken);
         if (string.Equals(options.Value.ServiceMode, "systemd", StringComparison.OrdinalIgnoreCase))
         {
-            await files.WriteTextAsync(UnitPath, BuildUnit(), cancellationToken);
-            await services.ReloadManagerAsync(cancellationToken);
+            // Служба Hysteria запускается от отдельного пользователя, а агент пишет конфиг от root.
+            await runner.RunAsync("chown", ["frogplug:frogplug", ConfigPath], TimeSpan.FromSeconds(10), cancellationToken);
         }
 
         var result = await services.RestartAsync("hysteria", cancellationToken);
@@ -102,7 +112,8 @@ public sealed class HysteriaManager(
             [CertificateRoot, "-type", "f", "-name", name, "-print", "-quit"],
             TimeSpan.FromSeconds(10),
             cancellationToken);
-        return result.ExitCode == 0 ? result.StandardOutput.Trim().Split('\n').FirstOrDefault() : null;
+        var path = result.ExitCode == 0 ? result.StandardOutput.Trim().Split('\n').FirstOrDefault() : null;
+        return string.IsNullOrWhiteSpace(path) ? null : path;
     }
 
     private string BuildUnit()
@@ -110,6 +121,7 @@ public sealed class HysteriaManager(
         return "[Unit]\nDescription=Hysteria2\nAfter=network-online.target\n\n" +
             "[Service]\nType=simple\nUser=frogplug\n" +
             $"ExecStart={options.Value.HysteriaBinary} server -c {ConfigPath}\n" +
+            "AmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n" +
             "Restart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n";
     }
 }

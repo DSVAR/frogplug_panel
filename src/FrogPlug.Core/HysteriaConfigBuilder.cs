@@ -37,6 +37,15 @@ public static class HysteriaConfigBuilder
         }
 
         // Без salamander используется сайт-заглушка.
+        // QUIC tuning: предотвращаем обрывы при NAT/idle в мобильных сетях.
+        builder.AppendLine("quic:");
+        builder.AppendLine("  initStreamReceiveWindow: 8388608");
+        builder.AppendLine("  maxStreamReceiveWindow: 8388608");
+        builder.AppendLine("  initConnReceiveWindow: 20971520");
+        builder.AppendLine("  maxConnReceiveWindow: 20971520");
+        builder.AppendLine("  maxIdleTimeout: 30s");
+        builder.AppendLine("  maxIncomingStreams: 1024");
+        builder.AppendLine("  disablePathMTUDiscovery: false");
         builder.AppendLine("masquerade:");
         builder.AppendLine("  type: file");
         builder.AppendLine("  file:");
