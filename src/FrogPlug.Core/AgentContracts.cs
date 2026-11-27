@@ -10,6 +10,13 @@ public sealed record AgentConfig(
 
 public sealed record XrayConfigRequest(string ConfigJson);
 
+// Последние строки журналов ноды; полный файл через туннель не передаётся.
+public sealed record NodeLogsResponse(
+    string Xray,
+    string Caddy,
+    long UsedBytes,
+    long LimitBytes);
+
 public sealed record XrayUpdateRequest(
     string Version,
     string? Arch = null,

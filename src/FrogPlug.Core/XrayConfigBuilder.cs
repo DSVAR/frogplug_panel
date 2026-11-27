@@ -12,6 +12,9 @@ public static class XrayConfigBuilder
         IReadOnlyList<RuleSpec> rules,
         string exitBalanceStrategy = "roundRobin")
     {
+        // IsOnline — кратковременное состояние управляющего туннеля, а не
+        // доступность data plane. Не включаем его в конфиг: иначе любой reconnect
+        // меняет JSON и перезапускает Xray на всех нодах.
         var enabledNodes = allNodes.Where(node => node.IsEnabled).ToArray();
         var cascadeNodes = enabledNodes
             .Where(node => node.Id != self.Id)
@@ -56,8 +59,18 @@ public static class XrayConfigBuilder
         if (hasUserRealityInbound || xhttpInbound || cascadeNodes.Length > 0)
         {
             // XHTTP внутри Reality через fallback.
+            // TLS-XHTTP на own-domain должен сначала попасть в Caddy: он снимает TLS и проксирует h2c на XHTTP.
+            var fallbackPort = self.MaskMode == MaskMode.OwnDomain
+                ? NodePorts.CaddyTls
+                : NodePorts.Xhttp;
+            // Caddy accepts only loopback PROXY protocol connections.  Xray's
+            // fallback needs its own xver flag; realitySettings.xver applies to
+            // the camouflage destination, not to this fallback hop.
+            var fallback = self.MaskMode == MaskMode.OwnDomain
+                ? new Dictionary<string, object> { ["dest"] = fallbackPort, ["xver"] = 1 }
+                : new Dictionary<string, object> { ["dest"] = fallbackPort };
             object realitySettingsBlock = xhttpInbound
-                ? new { clients = realityClients, decryption = "none", fallbacks = new[] { new { dest = NodePorts.Xhttp } } }
+                ? new { clients = realityClients, decryption = "none", fallbacks = new[] { fallback } }
                 : new { clients = realityClients, decryption = "none" };
             inbounds.Add(new
             {
@@ -101,7 +114,15 @@ public static class XrayConfigBuilder
                     {
                         network = "xhttp",
                         security = "none",
-                        xhttpSettings = new { path = self.XhttpPath, mode = "auto" }
+                        // The inbound is loopback-only. Caddy overwrites this marker before proxying,
+                        // so Xray can safely use the client address from X-Forwarded-For.
+                        sockopt = new { trustedXForwardedFor = new[] { ProxyHeaders.TrustedXForwardedFor } },
+                        // Входящий XHTTP обязан совпадать с режимом ссылки и каскада.
+                        xhttpSettings = new
+                        {
+                            path = self.XhttpPath,
+                            mode = string.IsNullOrWhiteSpace(self.XhttpMode) ? "auto" : self.XhttpMode
+                        }
                     },
                     sniffing = new { enabled = true, destOverride = new[] { "http", "tls", "quic" }, routeOnly = true }
                 });
@@ -166,7 +187,8 @@ public static class XrayConfigBuilder
                             alpn = new[] { "h2" },
                             fingerprint = node.RealityFingerprint
                         },
-                        xhttpSettings = new { path = node.XhttpPath, mode = "stream-one" }
+                        // Каскад обязан использовать тот же режим, что и входящий XHTTP ноды.
+                        xhttpSettings = new { path = node.XhttpPath, mode = node.XhttpMode }
                     }
                 });
                 continue;
@@ -194,7 +216,7 @@ public static class XrayConfigBuilder
                     realitySettings = new
                     {
                     serverName = RealityServerName(node),
-                        publicKey = node.RealityPublicKey,
+                        password = node.RealityPublicKey,
                         shortId = node.RealityShortId,
                         fingerprint = node.RealityFingerprint
                     }
@@ -263,7 +285,13 @@ public static class XrayConfigBuilder
         }
         var config = new Dictionary<string, object>
         {
-            ["log"] = new { loglevel = "warning", access = "none" },
+            // Журналы ротационно ограничиваются агентом; ключи и конфиг в них не пишем.
+            ["log"] = new
+            {
+                loglevel = "warning",
+                access = "/var/lib/frogplug/logs/xray-access.log",
+                error = "/var/lib/frogplug/logs/xray-error.log"
+            },
             // Статистика трафика и API ядра.
             ["api"] = new { tag = "api", services = new[] { "StatsService", "HandlerService" } },
             ["stats"] = new { },
@@ -271,7 +299,8 @@ public static class XrayConfigBuilder
             {
                 levels = new Dictionary<string, object>
                 {
-                    ["0"] = new { statsUserUplink = true, statsUserDownlink = true }
+                    // Default is 300 seconds. XHTTP download streams can be legitimately idle longer.
+                    ["0"] = new { connIdle = 1800, statsUserUplink = true, statsUserDownlink = true }
                 },
                 system = new
                 {

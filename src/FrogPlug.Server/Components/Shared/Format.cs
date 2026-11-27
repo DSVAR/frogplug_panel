@@ -47,4 +47,41 @@ public static class Format
             _ => $"через {days} дней"
         };
     }
+
+    public static bool IsOnline(DateTime? lastActivityUtc, DateTime nowUtc)
+    {
+        return lastActivityUtc is { } activity && ToUtc(activity) >= ToUtc(nowUtc).AddMinutes(-5);
+    }
+
+    public static string LastSeen(DateTime? lastActivityUtc, DateTime nowUtc)
+    {
+        if (lastActivityUtc is null)
+        {
+            return "активности ещё не было";
+        }
+
+        var activity = ToUtc(lastActivityUtc.Value).ToLocalTime();
+        var now = ToUtc(nowUtc).ToLocalTime();
+        if (activity.Date == now.Date)
+        {
+            return $"был сегодня в {activity:HH:mm}";
+        }
+
+        if (activity.Date == now.Date.AddDays(-1))
+        {
+            return $"был вчера в {activity:HH:mm}";
+        }
+
+        return $"был {activity:dd.MM.yyyy} в {activity:HH:mm}";
+    }
+
+    private static DateTime ToUtc(DateTime value)
+    {
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+    }
 }

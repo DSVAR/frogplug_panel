@@ -116,7 +116,7 @@ public sealed class SubscriptionServiceTests
     }
 
     [Fact]
-    public async Task Hysteria_only_user_receives_hysteria_link()
+    public async Task Hysteria_only_user_receives_no_link_while_protocol_is_disabled()
     {
         await using var fixture = await ServiceFixture.CreateAsync();
         var node = await CreateEntryNode(fixture);
@@ -126,10 +126,7 @@ public sealed class SubscriptionServiceTests
             "hysteria-only", null, AllowReality: false, AllowXhttp: false, AllowHysteria: true));
         var service = new SubscriptionService(fixture.Db, fixture.Settings);
 
-        var link = Assert.Single(await service.GetLinks(user));
-
-        Assert.Equal(SubscriptionLinkProtocol.Hysteria, link.Protocol);
-        Assert.StartsWith($"hysteria2://{user.Id}:{user.VlessUuid}@", link.Link);
+        Assert.Empty(await service.GetLinks(user));
     }
 
     [Fact]

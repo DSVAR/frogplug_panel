@@ -56,7 +56,13 @@ public static class CaddyfileBuilder
             "}",
             string.Empty,
             $"https://{host}:{NodePorts.CaddyTls} {{",
-            "    bind 127.0.0.1"
+            "    bind 127.0.0.1",
+            "    log {",
+            "        output file /var/lib/frogplug/logs/caddy-access.log {",
+            "            roll_size 100MiB",
+            "            roll_keep 9",
+            "        }",
+            "    }"
         };
         if (!string.IsNullOrWhiteSpace(panelUpstream))
         {
@@ -72,7 +78,12 @@ public static class CaddyfileBuilder
         if (xhttpEnabled)
         {
             // XHTTP через Caddy.
-            AddHandle(lines, NormalizePrefix(xhttpPath, nameof(xhttpPath)), $"reverse_proxy h2c://127.0.0.1:{upstreamPort}");
+            lines.Add($"    handle {NormalizePrefix(xhttpPath, nameof(xhttpPath))}* {{");
+            lines.Add($"        reverse_proxy h2c://127.0.0.1:{upstreamPort} {{");
+            // Xray trusts X-Forwarded-For only when this Caddy-owned marker is present.
+            lines.Add($"            header_up {ProxyHeaders.TrustedXForwardedFor} 1");
+            lines.Add("        }");
+            lines.Add("    }");
         }
 
         if (tgWebEnabled)

@@ -11,7 +11,12 @@ public sealed class CaddyfileBuilderTests
 
         Assert.Contains("https://vpn.example:8443 {", config);
         Assert.Contains("    bind 127.0.0.1", config);
-        Assert.Contains("    handle /abc123* {\n        reverse_proxy h2c://127.0.0.1:10443\n    }", config);
+        Assert.Contains("output file /var/lib/frogplug/logs/caddy-access.log", config);
+        Assert.Contains("roll_size 100MiB", config);
+        Assert.Contains("roll_keep 9", config);
+        Assert.Contains(
+            "    handle /abc123* {\n        reverse_proxy h2c://127.0.0.1:10443 {\n            header_up X-FrogPlug-Proxy 1\n        }\n    }",
+            config);
         Assert.True(config.IndexOf("handle /abc123*", StringComparison.Ordinal) <
             config.IndexOf("try_files", StringComparison.Ordinal));
     }

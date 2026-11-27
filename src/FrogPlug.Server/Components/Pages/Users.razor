@@ -3,11 +3,13 @@
 @implements IDisposable
 @using FrogPlug.Server.Components.Shared
 @using FrogPlug.Server.Services
+@using FrogPlug.Core
 @inject ClientUserService Service
 @inject SettingsService Settings
 @inject PublicLinkOptions PublicLinks
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
+@inject ILogger<Users> Logger
 
 <PageTitle>Пользователи</PageTitle>
 
@@ -49,6 +51,7 @@
                 <th>Доступ</th>
                 <th>Действует до</th>
                 <th>Трафик</th>
+                <th>Активность</th>
                 <th>Статус</th>
                 <th>Включён</th>
                 <th aria-label="Действия"></th>
@@ -57,6 +60,7 @@
         <tbody>
             @foreach (var user in PageData.Items)
             {
+                var isOnline = Format.IsOnline(user.LastActivityAt, DateTime.UtcNow);
                 <tr>
                     <td class="user-cell">
                         <strong>@user.Name</strong>
@@ -92,6 +96,18 @@
                     <td class="traffic-cell">
                         <span>@Format.Bytes(UsedTraffic(user)) / @TrafficLimit(user)</span>
                         <Meter Value="@TrafficPercent(user)" Label="Использовано трафика" />
+                    </td>
+                    <td>
+                        <div class="user-activity">
+                            <span class="activity-dot @(isOnline ? "is-online" : "is-offline")"></span>
+                            <span>
+                                <strong>@(isOnline ? "Онлайн" : "Офлайн")</strong>
+                                @if (!isOnline)
+                                {
+                                    <small>@Format.LastSeen(user.LastActivityAt, DateTime.UtcNow)</small>
+                                }
+                            </span>
+                        </div>
                     </td>
                     <td><StatusBadge Status="ClientUserService.GetStatus(user, DateTime.UtcNow)" /></td>
                     <td><Toggle Value="@user.IsEnabled" ValueChanged="@(_ => Toggle(user))" /></td>
@@ -204,10 +220,13 @@
                     <div><strong>Telegram Web</strong><small>WEB-прокси Telegram через домен узла</small></div>
                     <Toggle Value="@Form.AllowTgWeb" ValueChanged="@(value => Form.AllowTgWeb = value)" />
                 </div>
-                <div class="settings-row">
-                    <div><strong>Hysteria2</strong><small>быстрый UDP-прокси через домен узла</small></div>
-                    <Toggle Value="@Form.AllowHysteria" ValueChanged="@(value => Form.AllowHysteria = value)" />
-                </div>
+                @if (ProtocolAvailability.Hysteria2)
+                {
+                    <div class="settings-row">
+                        <div><strong>Hysteria2</strong><small>быстрый UDP-прокси через домен узла</small></div>
+                        <Toggle Value="@Form.AllowHysteria" ValueChanged="@(value => Form.AllowHysteria = value)" />
+                    </div>
+                }
             </section>
             @if (!string.IsNullOrWhiteSpace(Error))
             {
@@ -252,6 +271,9 @@
     private bool ConfirmVisible;
     private ClientUser? PendingDelete;
     private UserForm Form { get; set; } = new();
+    private readonly CancellationTokenSource RefreshCancellation = new();
+    private readonly SemaphoreSlim LoadGate = new(1, 1);
+    private Task? RefreshTask;
 
     public Users()
     {
@@ -274,13 +296,14 @@
         1,
         50,
         DateTime.UtcNow).TotalCount;
-    private int OnlineCount => AllItems.Count(user => user.LastActivityAt >= DateTime.UtcNow.AddMinutes(-5));
+    private int OnlineCount => AllItems.Count(user => Format.IsOnline(user.LastActivityAt, DateTime.UtcNow));
     private ClientUser? MenuUser => AllItems.FirstOrDefault(user => user.Id == MenuUserId);
 
     protected override async Task OnInitializedAsync()
     {
         StatusFilter = QueryStatus ?? string.Empty;
         await Load();
+        RefreshTask = RefreshLoop();
     }
 
     protected override void OnParametersSet()
@@ -295,7 +318,41 @@
 
     private async Task Load()
     {
-        AllItems = await Service.List();
+        await LoadGate.WaitAsync();
+        try
+        {
+            AllItems = await Service.List();
+        }
+        finally
+        {
+            LoadGate.Release();
+        }
+    }
+
+    private async Task RefreshLoop()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(RefreshCancellation.Token))
+            {
+                try
+                {
+                    await InvokeAsync(async () =>
+                    {
+                        await Load();
+                        StateHasChanged();
+                    });
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    Logger.LogWarning(exception, "Не удалось обновить активность пользователей");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (RefreshCancellation.IsCancellationRequested)
+        {
+        }
     }
 
     private void StatusChanged(ChangeEventArgs args)
@@ -561,6 +618,8 @@
 
     public void Dispose()
     {
+        RefreshCancellation.Cancel();
+        RefreshCancellation.Dispose();
         popoverReference.Dispose();
     }
 

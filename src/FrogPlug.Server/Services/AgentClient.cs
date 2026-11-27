@@ -7,6 +7,8 @@ public interface IAgentClient
 {
     Task<AgentStatus?> GetStatus(Node node, CancellationToken cancellationToken = default);
     Task<TrafficStats?> GetStats(Node node, bool reset, CancellationToken cancellationToken = default);
+    Task<NodeLogsResponse?> GetLogs(Node node, int lines = 120, CancellationToken cancellationToken = default)
+        => Task.FromResult<NodeLogsResponse?>(null);
     Task ApplyXrayConfig(Node node, string configJson, CancellationToken cancellationToken = default);
     Task<AgentUpdateResult?> UpdateXray(
         Node node,
@@ -42,6 +44,11 @@ public sealed class AgentClient(AgentTunnelRegistry tunnels) : IAgentClient
     {
         var path = $"/xray/stats?reset={reset.ToString().ToLowerInvariant()}";
         return Send<TrafficStats>(node, HttpMethod.Get, path, null, cancellationToken);
+    }
+
+    public Task<NodeLogsResponse?> GetLogs(Node node, int lines = 120, CancellationToken cancellationToken = default)
+    {
+        return Send<NodeLogsResponse>(node, HttpMethod.Get, $"/logs?lines={Math.Clamp(lines, 20, 300)}", null, cancellationToken);
     }
 
     public async Task ApplyXrayConfig(Node node, string configJson, CancellationToken cancellationToken = default)

@@ -28,14 +28,14 @@ public sealed class HysteriaTests
     }
 
     [Fact]
-    public void LinkCarriesObfs()
+    public void LinkDoesNotCarryObfsWhenServerUsesMasquerade()
     {
         var password = HysteriaLinks.ObfsPassword(Guid.Parse("11111111-2222-3333-4444-555555555555"));
         var link = HysteriaLinks.Build("7", "secret", "fl.example.com", 443, "N", password);
 
         Assert.Equal(32, password.Length);
         Assert.Equal(password, HysteriaLinks.ObfsPassword(Guid.Parse("11111111-2222-3333-4444-555555555555")));
-        Assert.Equal($"hysteria2://7:secret@fl.example.com:443/?sni=fl.example.com&obfs=salamander&obfs-password={password}#N", link);
+        Assert.Equal("hysteria2://7:secret@fl.example.com:443/?sni=fl.example.com#N", link);
     }
 
     [Fact]

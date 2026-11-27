@@ -1,7 +1,8 @@
 {
   "log": {
     "loglevel": "warning",
-    "access": "none"
+    "access": "/var/lib/frogplug/logs/xray-access.log",
+    "error": "/var/lib/frogplug/logs/xray-error.log"
   },
   "api": {
     "tag": "api",
@@ -14,6 +15,7 @@
   "policy": {
     "levels": {
       "0": {
+        "connIdle": 1800,
         "statsUserUplink": true,
         "statsUserDownlink": true
       }
@@ -133,7 +135,7 @@
         "security": "reality",
         "realitySettings": {
           "serverName": "",
-          "publicKey": "node-2-public-key",
+          "password": "node-2-public-key",
           "shortId": "node2sid",
           "fingerprint": "chrome"
         }
@@ -165,6 +167,17 @@
         ],
         "ip": null,
         "port": null
+      },
+      {
+        "type": "field",
+        "outboundTag": "block",
+        "domain": null,
+        "ip": null,
+        "port": null,
+        "inboundTag": [
+          "vless-reality",
+          "vless-xhttp"
+        ]
       }
     ]
   }

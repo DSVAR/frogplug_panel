@@ -1,7 +1,8 @@
 {
   "log": {
     "loglevel": "warning",
-    "access": "none"
+    "access": "/var/lib/frogplug/logs/xray-access.log",
+    "error": "/var/lib/frogplug/logs/xray-error.log"
   },
   "api": {
     "tag": "api",
@@ -14,6 +15,7 @@
   "policy": {
     "levels": {
       "0": {
+        "connIdle": 1800,
         "statsUserUplink": true,
         "statsUserDownlink": true
       }
@@ -51,7 +53,8 @@
         "decryption": "none",
         "fallbacks": [
           {
-            "dest": 10443
+            "dest": 8443,
+            "xver": 1
           }
         ]
       },
@@ -101,6 +104,11 @@
       "streamSettings": {
         "network": "xhttp",
         "security": "none",
+        "sockopt": {
+          "trustedXForwardedFor": [
+            "X-FrogPlug-Proxy"
+          ]
+        },
         "xhttpSettings": {
           "path": "/xhttp",
           "mode": "auto"
@@ -164,6 +172,17 @@
           "geoip:private"
         ],
         "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "outboundTag": "block",
+        "domain": null,
+        "ip": null,
+        "port": null,
+        "inboundTag": [
+          "vless-reality",
+          "vless-xhttp"
+        ]
       }
     ]
   }

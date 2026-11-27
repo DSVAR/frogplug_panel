@@ -11,10 +11,15 @@ public sealed class SyncWorker(
     ILogger<SyncWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan FullSyncInterval = TimeSpan.FromMinutes(30);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Agents reconnect asynchronously after a panel restart. Applying before
+        // their tunnels are registered produces a false "node is not connected"
+        // error and leaves otherwise healthy nodes marked with an apply failure.
+        await Task.Delay(StartupDelay, time, stoppingToken);
         await Sync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {

@@ -31,6 +31,19 @@ public sealed class TrafficChartDataTests
     }
 
     [Fact]
+    public void ActivityFormatsOnlineAndLastSeen()
+    {
+        var now = new DateTime(2026, 1, 3, 18, 30, 0, DateTimeKind.Local);
+
+        Assert.True(Format.IsOnline(now.AddMinutes(-4), now));
+        Assert.False(Format.IsOnline(now.AddMinutes(-6), now));
+        Assert.Equal("был сегодня в 16:00", Format.LastSeen(now.Date.AddHours(16), now));
+        Assert.Equal("был вчера в 23:15", Format.LastSeen(now.Date.AddDays(-1).AddHours(23).AddMinutes(15), now));
+        Assert.Equal("был 01.01.2026 в 10:05", Format.LastSeen(now.Date.AddDays(-2).AddHours(10).AddMinutes(5), now));
+        Assert.Equal("активности ещё не было", Format.LastSeen(null, now));
+    }
+
+    [Fact]
     public void SmoothAndAreaPathsUseCubicBezierAndCloseAtBaseline()
     {
         var points = new[] { (0d, 20d), (10d, 10d), (20d, 15d) };

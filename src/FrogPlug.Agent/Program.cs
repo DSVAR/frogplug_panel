@@ -23,6 +23,8 @@ builder.Services.AddSingleton<IServiceController>(services =>
 builder.Services.AddHttpClient();
 builder.Services.AddHostedService<TunnelClient>();
 builder.Services.AddSingleton<XrayManager>();
+builder.Services.AddSingleton<NodeLogService>();
+builder.Services.AddHostedService<LogRetentionService>();
 builder.Services.AddSingleton<XrayUpdater>();
 builder.Services.AddSingleton<GeoUpdater>();
 builder.Services.AddSingleton<CaddyManager>();
@@ -42,6 +44,7 @@ app.UseMiddleware<BearerAuthMiddleware>();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapStatusEndpoints();
 app.MapXrayEndpoints();
+app.MapLogEndpoints();
 app.MapGeoEndpoints();
 app.MapCaddyEndpoints();
 app.MapHaproxyEndpoints();

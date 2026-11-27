@@ -164,6 +164,7 @@ public sealed class NodeSyncServiceTests
             AgentUrl = "https://localhost",
             AgentToken = "token",
             AgentCertSha256 = "cert",
+            IsOnline = true,
             MaskMode = string.IsNullOrWhiteSpace(domain) ? MaskMode.ForeignSite : MaskMode.OwnDomain,
             RealitySni = string.IsNullOrWhiteSpace(domain) ? "mask.example" : null,
         };

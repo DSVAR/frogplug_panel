@@ -2,6 +2,7 @@ using System.Text.Json;
 using FrogPlug.Core;
 using FrogPlug.Server.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace FrogPlug.Server.Services;
 
@@ -11,7 +12,8 @@ public sealed class NodeSyncService(
     TimeProvider time,
     OpenFluxService? openFlux = null,
     SettingsService? settings = null,
-    ITelegramNotifier? notifier = null)
+    ITelegramNotifier? notifier = null,
+    ILogger<NodeSyncService>? logger = null)
 {
     public Task SyncNode(int nodeId, CancellationToken cancellationToken = default)
     {
@@ -29,9 +31,13 @@ public sealed class NodeSyncService(
             return;
         }
 
+        var stage = "build-config";
         try
         {
+            logger?.LogInformation("Syncing node {NodeId}: xhttp={XhttpEnabled}, maskMode={MaskMode}",
+                node.Id, node.XhttpEnabled, node.MaskMode);
             var config = await BuildConfig(node, cancellationToken);
+            stage = "validate";
             if (node.MaskMode == MaskMode.ForeignSite && string.IsNullOrWhiteSpace(node.RealitySni))
             {
                 throw new InvalidOperationException("Выберите сайт для маскировки");
@@ -43,9 +49,11 @@ public sealed class NodeSyncService(
             }
 
             // Сначала прокси и сервисы, затем конфигурация Xray.
+            stage = "haproxy";
             await agent.ApplyHaproxy(node, new HaproxyApplyRequest(node.MtprotoEnabled, node.MtprotoRouteHost), cancellationToken);
             if (node.MaskMode == MaskMode.OwnDomain)
             {
+                stage = "caddy";
                 var docsHost = settings is null ? null : await settings.GetDocsDomain();
                 var panelDomain = settings is null ? null : await settings.GetPanelDomain();
                 docsHost = string.Equals(node.Domain, panelDomain, StringComparison.OrdinalIgnoreCase)
@@ -70,18 +78,24 @@ public sealed class NodeSyncService(
 
             if (openFlux is not null)
             {
+                stage = "openflux";
                 await ApplyOpenFlux(node, cancellationToken);
             }
             if (settings is not null)
             {
+                stage = "mtproto";
                 await ApplyMtproto(node, cancellationToken);
             }
+            stage = "hysteria";
             await ApplyHysteria(node, cancellationToken);
+            stage = "tgweb";
             await ApplyTgWeb(node, cancellationToken);
+            stage = "xray";
             await agent.ApplyXrayConfig(node, config, cancellationToken);
 
             node.LastAppliedAt = UtcNow;
             node.LastApplyError = null;
+            logger?.LogInformation("Node {NodeId} synced successfully", node.Id);
             if (notifyResult && notifier is not null)
             {
                 await notifier.Send($"Настройки применены на ноде {node.Name}", cancellationToken);
@@ -89,6 +103,9 @@ public sealed class NodeSyncService(
         }
         catch (Exception exception)
         {
+            // Не передаём exception в лог: текст ответа агента может содержать конфигурацию.
+            logger?.LogWarning("Node {NodeId} sync failed at stage {Stage}; error type {ErrorType}",
+                node.Id, stage, exception.GetType().Name);
             node.LastApplyError = exception.Message;
             if (node.LastNotifiedApplyError != exception.Message)
             {
@@ -168,7 +185,8 @@ public sealed class NodeSyncService(
             .Where(user => ClientUserService.GetStatus(user, UtcNow) == ClientStatus.Active)
             .Select(user => new HysteriaUser(user.Id.ToString(), user.VlessUuid.ToString()))
             .ToArray();
-        var enabled = node.HysteriaEnabled;
+        // Временно не запускаем Hysteria2 на нодах: VLESS Reality и XHTTP остаются доступными.
+        var enabled = ProtocolAvailability.Hysteria2 && node.HysteriaEnabled;
         var result = await agent.ApplyHysteria(
             node,
             new HysteriaApplyRequest(
@@ -258,6 +276,7 @@ public sealed class NodeSyncService(
             Country = node.Country,
             Roles = string.Join(',', Enum.GetValues<NodeRole>().Where(role => node.Role.HasFlag(role))),
             IsEnabled = node.IsEnabled,
+            IsOnline = node.IsOnline,
             Domain = node.Domain,
             RealityEnabled = node.RealityEnabled,
             RealityPort = NodePorts.Reality,

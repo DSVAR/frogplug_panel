@@ -40,8 +40,14 @@ public static class AgentTunnelEndpoints
         }
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        // Нода могла перезапуститься с пустым состоянием служб: применяем конфиг заново (с паузой очереди, туннель успеет зарегистрироваться).
-        syncQueue.RequestAll();
+        // Обычное переподключение не должно запускать полную синхронизацию всех нод:
+        // панель доступна через Xray на MAIN, поэтому его restart разрывает удалённые
+        // туннели и раньше создавал бесконечный цикл reconnect -> sync -> restart.
+        // Для новой ноды первичное применение всё ещё ставится в очередь.
+        if (node.LastAppliedAt is null)
+        {
+            syncQueue.RequestAll();
+        }
         await registry.RegisterAsync(node.Id, socket, cancellationToken);
     }
 

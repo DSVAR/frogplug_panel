@@ -44,7 +44,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
             .ToListAsync();
         var userSpec = new UserSpec { Id = user.Id, Name = user.Name, VlessUuid = user.VlessUuid };
         var links = new List<SubscriptionLinkEntry>();
-        var entryCount = nodes.Count(node => node.RealityEnabled || node.XhttpEnabled || node.HysteriaEnabled);
+        var entryCount = nodes.Count(node => node.RealityEnabled || node.XhttpEnabled);
         foreach (var node in nodes)
         {
             var whitelist = node.Role.HasFlag(NodeRole.WhitelistEntry);
@@ -53,7 +53,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                 continue;
             }
 
-            if (!whitelist && !user.AllowReality && !user.AllowXhttp && !user.AllowHysteria)
+            if (!whitelist && !user.AllowReality && !user.AllowXhttp)
             {
                 continue;
             }
@@ -100,7 +100,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                 AddXhttp(false);
             }
 
-            if (user.AllowHysteria && node.HysteriaEnabled)
+            if (ProtocolAvailability.Hysteria2 && user.AllowHysteria && node.HysteriaEnabled)
             {
                 links.Add(new SubscriptionLinkEntry(
                     SubscriptionLinkProtocol.Hysteria,
@@ -112,7 +112,8 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                         node.Domain ?? node.Address,
                         node.HysteriaPort,
                         NodeRemarks.Hysteria(spec, user.Name, entryCount > 1),
-                        node.HysteriaObfsEnabled ? HysteriaLinks.ObfsPassword(node.CascadeUuid) : null,
+                        // Узлы синхронизируются без salamander: ссылка должна повторять конфигурацию сервера.
+                        null,
                         node.HysteriaPinSha256)));
             }
         }

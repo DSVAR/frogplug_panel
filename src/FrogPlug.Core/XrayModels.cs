@@ -8,6 +8,7 @@ public sealed record NodeSpec
     public string Country { get; init; } = string.Empty;
     public string Roles { get; init; } = string.Empty;
     public bool IsEnabled { get; init; } = true;
+    public bool IsOnline { get; init; } = true;
     public string? Domain { get; init; }
     public bool RealityEnabled { get; init; } = true;
     public int RealityPort { get; init; } = NodePorts.Reality;

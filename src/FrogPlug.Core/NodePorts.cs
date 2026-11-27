@@ -14,6 +14,12 @@ public static class NodePorts
     public const int Socks = 10808;
 }
 
+public static class ProxyHeaders
+{
+    // Caddy overwrites this marker before forwarding a request to the loopback-only XHTTP inbound.
+    public const string TrustedXForwardedFor = "X-FrogPlug-Proxy";
+}
+
 public enum MaskMode
 {
     OwnDomain,

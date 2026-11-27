@@ -1,11 +1,13 @@
 @page "/nodes/{Id:int}"
 @rendermode InteractiveServer
+@using FrogPlug.Core
 @using FrogPlug.Server.Services
 @inject NodeService Nodes
 @inject NodeSyncService Sync
 @inject AppDbContext Db
 @inject ToastService Toast
 @inject AgentTunnelRegistry Tunnels
+@inject IAgentClient Agent
 
 <PageTitle>Нода</PageTitle>
 @if (Node is not null)
@@ -23,6 +25,20 @@
             <div class="card-h"><h2>Ключи Reality</h2></div>
             <CopyField Label="Публичный ключ" Value="@Node.RealityPublicKey" />
             <p class="muted">Приватный ключ не отображается.</p>
+        </section>
+        <section class="card log-card">
+            <div class="card-h"><h2>Журналы ноды</h2><button class="btn" @onclick="LoadLogs">Обновить</button></div>
+            <p class="muted">Показаны последние строки Xray и Caddy. Полный объём журналов ограничен 2 ГиБ на ноду.</p>
+            @if (!string.IsNullOrWhiteSpace(LogError))
+            {
+                <p class="form-error">@LogError</p>
+            }
+            else if (Logs is not null)
+            {
+                <p class="muted">Использовано: @FormatBytes(Logs.UsedBytes) / @FormatBytes(Logs.LimitBytes)</p>
+                <h3>Xray</h3><pre class="node-log">@Logs.Xray</pre>
+                <h3>Caddy</h3><pre class="node-log">@Logs.Caddy</pre>
+            }
         </section>
         <section class="card">
             <div class="card-h"><h2>Агент</h2></div>
@@ -55,6 +71,8 @@ else
 
     private Node? Node;
     private List<NodeTrafficDaily> Traffic = [];
+    private NodeLogsResponse? Logs;
+    private string? LogError;
     private string LastSeen => Node?.LastSeenAt?.ToLocalTime().ToString("dd.MM HH:mm") ?? "нет данных";
     private string Applied => Node?.LastAppliedAt?.ToLocalTime().ToString("dd.MM HH:mm") ?? "нет данных";
 
@@ -76,5 +94,17 @@ else
         await Sync.SyncNode(Id, true);
         Toast.Success("Конфигурация применена");
     }
+
+    private async Task LoadLogs()
+    {
+        if (Node is null) return;
+        LogError = null;
+        Logs = await Agent.GetLogs(Node);
+        if (Logs is null) LogError = "Журнал пока недоступен: обновите агент на ноде.";
+    }
+
+    private static string FormatBytes(long value) => value >= 1024L * 1024 * 1024
+        ? $"{value / 1024d / 1024 / 1024:0.0} ГиБ"
+        : $"{value / 1024d / 1024:0} МиБ";
 
 }

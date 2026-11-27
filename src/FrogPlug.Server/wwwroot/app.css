@@ -1145,6 +1145,41 @@ input[type=radio] {
     display: block;
 }
 
+.user-activity {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    white-space: nowrap;
+}
+
+.user-activity > span:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.user-activity small {
+    color: var(--faint);
+    font-size: 12px;
+}
+
+.activity-dot {
+    width: 8px;
+    height: 8px;
+    margin-top: 6px;
+    flex: none;
+    border-radius: 50%;
+}
+
+.activity-dot.is-online {
+    background: var(--ok);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);
+}
+
+.activity-dot.is-offline {
+    background: var(--faint);
+}
+
 .chips {
     display: flex;
     flex-wrap: wrap;

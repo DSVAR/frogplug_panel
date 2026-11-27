@@ -65,6 +65,10 @@ public sealed class TunnelClient(
         }
 
         var socket = new ClientWebSocket();
+        // Ping frames make a half-open tunnel observable. Without a timeout the
+        // receive loop can wait forever after the panel or reverse proxy restarts.
+        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+        socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(10);
         socket.Options.SetRequestHeader("Authorization", $"Bearer {options.Token}");
         if (options.AllowInsecurePanel)
         {

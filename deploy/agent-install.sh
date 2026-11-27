@@ -54,12 +54,18 @@ id -u xray >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbi
 progress "Скачиваю агент FrogPlug"
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
-curl -fsSL "${PANEL_URL%/}/agent/download/${rid}" -o "$tmpdir/agent"
+local_agent="/tmp/FrogPlug.Agent"
+if [[ -f "$local_agent" ]]; then
+    cp "$local_agent" "$tmpdir/agent"
+else
+    curl -fL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 \
+        "${PANEL_URL%/}/agent/download/${rid}" -o "$tmpdir/agent"
+fi
 install -m 0755 "$tmpdir/agent" /usr/local/bin/frogplug-agent
 
 progress "Скачиваю Xray"
 if [[ -z "$XRAY_VERSION" ]]; then
-    XRAY_VERSION="$(curl -fsSL "${PANEL_URL%/}/agent/xray/default")"
+    XRAY_VERSION="$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 "${PANEL_URL%/}/agent/xray/default")"
 fi
 [[ "$XRAY_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     echo "Некорректная версия Xray: $XRAY_VERSION" >&2
@@ -72,8 +78,8 @@ else
     xray_url="${PANEL_URL%/}/agent/xray/${XRAY_VERSION}/${rid}"
     checksum_url="${xray_url}.sha256"
 fi
-curl -fsSL "$xray_url" -o "$tmpdir/xray.zip"
-curl -fsSL "$checksum_url" -o "$tmpdir/xray.dgst"
+curl -fL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 "$xray_url" -o "$tmpdir/xray.zip"
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 "$checksum_url" -o "$tmpdir/xray.dgst"
 if [[ "$xray_source" == "github" ]]; then
     expected="$(grep -oE 'SHA2-256= *[0-9a-fA-F]{64}' "$tmpdir/xray.dgst" | head -1 | cut -d= -f2 | tr -d ' ')"
 else

@@ -332,18 +332,14 @@
                         </InputSelect>
                         <small class="muted">Режим передачи данных XHTTP.</small>
                     </div>
-                    <div class="form-field">
-                        <label for="node-hysteria-port">Порт Hysteria2</label>
-                        <InputNumber id="node-hysteria-port" class="form-control" @bind-Value="Form.HysteriaPort" />
-                        <small class="muted">UDP-порт Hysteria2, который нужно открыть в firewall.</small>
-                    </div>
-                    <div class="form-field">
-                        <label class="custom-check-field" for="node-hysteria-obfs">
-                            <input id="node-hysteria-obfs" class="custom-checkbox" type="checkbox" @bind="Form.HysteriaObfsEnabled" />
-                            Маскировка salamander
-                        </label>
-                        <small class="muted">При отключении Hysteria2 использует файловую masquerade.</small>
-                    </div>
+                    @if (ProtocolAvailability.Hysteria2)
+                    {
+                        <div class="form-field">
+                            <label for="node-hysteria-port">Порт Hysteria2</label>
+                            <InputNumber id="node-hysteria-port" class="form-control" @bind-Value="Form.HysteriaPort" />
+                            <small class="muted">UDP-порт Hysteria2, который нужно открыть в firewall.</small>
+                        </div>
+                    }
                 </div>
             </details>
             <section class="node-form-section @(Form.RealityEnabled ? string.Empty : "protocol-section-disabled")">
@@ -397,15 +393,18 @@
                     лишь в экспериментальных сборках Telegram Desktop, в обычных приложениях Telegram — нет.
                 </p>
             </section>
-            <section class="node-form-section">
-                <div class="section-heading">
-                    <h3>Hysteria2</h3>
-                    <Toggle Value="@Form.HysteriaEnabled" ValueChanged="@(value => Form.HysteriaEnabled = value)">
-                        Включён
-                    </Toggle>
-                </div>
-                <p class="muted">Откройте UDP-порт @Form.HysteriaPort в firewall хоста.</p>
-            </section>
+            @if (ProtocolAvailability.Hysteria2)
+            {
+                <section class="node-form-section">
+                    <div class="section-heading">
+                        <h3>Hysteria2</h3>
+                        <Toggle Value="@Form.HysteriaEnabled" ValueChanged="@(value => Form.HysteriaEnabled = value)">
+                            Включён
+                        </Toggle>
+                    </div>
+                    <p class="muted">Откройте UDP-порт @Form.HysteriaPort в firewall хоста.</p>
+                </section>
+            }
             @if (EditingId is not null && CurrentNode is not null)
             {
                 <CopyField Label="Токен агента" Value="@CurrentNode.AgentToken" />

@@ -19,7 +19,41 @@ public sealed class TgWebManager(
     private const string UnitPath = "/etc/systemd/system/tgweb.service";
     private const string MtProxyDirectoryPath = "/etc/mtproxy";
     private const string MtProxyStartPath = MtProxyDirectoryPath + "/start.sh";
+    private const string MtProxySecretPath = MtProxyDirectoryPath + "/proxy-secret";
+    private const string MtProxyConfigPath = MtProxyDirectoryPath + "/proxy-multi.conf";
     private const string MtProxyUnitPath = "/etc/systemd/system/mtproxy.service";
+    private const string MtProxySecretBase64 =
+        "xPn6ypZ45rtIrWx+LOXA0kQwZF1VSt3rVUGeA02mJyHQRuqrblKrFKlaRD7Ps0Y+" +
+        "eaBaZmEq35yu2ovpqA2mmG+wpv84evhNiO86ZBNxPlwzd/bho9R9mfXgxW7s6PBc" +
+        "VMSQsHnjG++C/w7o8rCjJ1bSScXyEmmBbLcGGyZdshI=";
+    private const string MtProxyConfigText = """
+# force_probability 10 10
+default 2;
+proxy_for 1 149.154.175.50:8888;
+proxy_for -1 149.154.175.50:8888;
+proxy_for 2 149.154.161.144:8888;
+proxy_for -2 149.154.161.184:8888;
+proxy_for 203 91.105.192.110:443;
+proxy_for -203 91.105.192.110:443;
+proxy_for 3 149.154.175.100:8888;
+proxy_for -3 149.154.175.100:8888;
+proxy_for 4 91.108.4.182:8888;
+proxy_for 4 91.108.4.222:8888;
+proxy_for 4 91.108.4.152:8888;
+proxy_for 4 91.108.4.208:8888;
+proxy_for 4 91.108.4.132:8888;
+proxy_for 4 91.108.4.191:8888;
+proxy_for 4 91.108.4.200:8888;
+proxy_for 4 91.108.4.165:8888;
+proxy_for 4 91.108.4.169:8888;
+proxy_for 4 91.108.4.149:8888;
+proxy_for -4 149.154.166.120:8888;
+proxy_for -4 149.154.165.109:8888;
+proxy_for 5 91.108.56.177:8888;
+proxy_for 5 91.108.56.176:8888;
+proxy_for -5 91.108.56.177:8888;
+proxy_for -5 91.108.56.176:8888;
+""" + "\n";
 
     public async Task<TgWebResult> ApplyAsync(TgWebApplyRequest request, CancellationToken cancellationToken)
     {
@@ -54,17 +88,26 @@ public sealed class TgWebManager(
                     }
                 }
             }) + "\n";
-            var mtProxyScript = MtProxyConfigBuilder.BuildStartScript(request.Secret);
+            var mtProxyScript = MtProxyConfigBuilder.BuildStartScript(
+                request.Secret,
+                IsDockerMode() ? "frogplug" : "xray");
             files.CreateDirectory(DirectoryPath);
             files.CreateDirectory(MtProxyDirectoryPath);
+            var bootstrapMissing = !files.FileExists(MtProxySecretPath) || !files.FileExists(MtProxyConfigPath);
             var changed = !await FileContent.EqualsNormalizedAsync(files, ConfigPath, config, cancellationToken) ||
                 !await FileContent.EqualsNormalizedAsync(files, ProfilesPath, profiles, cancellationToken) ||
-                !await FileContent.EqualsNormalizedAsync(files, MtProxyStartPath, mtProxyScript, cancellationToken);
+                !await FileContent.EqualsNormalizedAsync(files, MtProxyStartPath, mtProxyScript, cancellationToken) ||
+                bootstrapMissing;
             if (changed)
             {
                 await files.WriteTextAsync(ConfigPath, config, cancellationToken);
                 await files.WriteTextAsync(ProfilesPath, profiles, cancellationToken);
                 await files.WriteTextAsync(MtProxyStartPath, mtProxyScript, cancellationToken);
+                if (bootstrapMissing)
+                {
+                    files.WriteAllBytes(MtProxySecretPath, Convert.FromBase64String(MtProxySecretBase64));
+                    files.WriteAllBytes(MtProxyConfigPath, System.Text.Encoding.UTF8.GetBytes(MtProxyConfigText));
+                }
                 await runner.RunAsync(
                     "chmod",
                     ["600", ConfigPath, ProfilesPath],

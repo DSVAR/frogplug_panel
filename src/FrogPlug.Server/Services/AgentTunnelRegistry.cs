@@ -34,6 +34,11 @@ public sealed class AgentTunnelRegistry
         {
             await connection.RunAsync(cancellationToken);
         }
+        catch (WebSocketException)
+        {
+            // Потеря сети и restart промежуточного прокси завершают WebSocket без
+            // close frame. Агент сам переподключится; это не ошибка HTTP-запроса.
+        }
         finally
         {
             connections.TryRemove(new KeyValuePair<int, AgentTunnelConnection>(nodeId, connection));
