@@ -37,6 +37,16 @@ public static class XrayConfigBuilder
             xhttpClients.AddRange(activeUsers
                 .Where(user => user.IsEnabled && user.AllowXhttp)
                 .Select(user => new { id = user.VlessUuid, email = $"u{user.Id}" }));
+            if (self.HasRole("RuExit") && !self.HasRole("WhitelistEntry"))
+            {
+                xhttpClients.AddRange(activeUsers
+                    .Where(user => user.IsEnabled && user.AllowXhttp)
+                    .Select(user => new
+                    {
+                        id = DirectProfile.UserUuid(user.VlessUuid),
+                        email = DirectProfile.UserEmail(user.Id)
+                    }));
+            }
         }
         if (cascadeNeedsXhttp)
         {
@@ -133,6 +143,57 @@ public static class XrayConfigBuilder
                         {
                             path = self.XhttpPath,
                             mode = string.IsNullOrWhiteSpace(self.XhttpMode) ? "auto" : self.XhttpMode
+                        }
+                    },
+                    sniffing = new { enabled = true, destOverride = new[] { "http", "tls", "quic" }, routeOnly = true }
+                });
+            }
+        }
+
+        if (self.HasRole("Entry") && self.MaskMode == MaskMode.OwnDomain && !string.IsNullOrWhiteSpace(self.Domain))
+        {
+            var tlsClients = new List<object>();
+            tlsClients.AddRange(activeUsers
+                .Where(user => user.IsEnabled && (user.AllowReality || user.AllowXhttp || (self.HasRole("WhitelistEntry") && user.AllowWhitelist)))
+                .Select(user => new { id = user.VlessUuid, email = $"u{user.Id}" }));
+            if (self.HasRole("RuExit") && !self.HasRole("WhitelistEntry"))
+            {
+                tlsClients.AddRange(activeUsers
+                    .Where(user => user.IsEnabled && (user.AllowReality || user.AllowXhttp))
+                    .Select(user => new
+                    {
+                        id = DirectProfile.UserUuid(user.VlessUuid),
+                        email = DirectProfile.UserEmail(user.Id)
+                    }));
+            }
+            if (tlsClients.Count > 0)
+            {
+                inbounds.Add(new
+                {
+                    tag = "vless-tls",
+                    listen = "0.0.0.0",
+                    port = NodePorts.VlessTls,
+                    protocol = "vless",
+                    settings = new
+                    {
+                        clients = tlsClients,
+                        decryption = "none"
+                    },
+                    streamSettings = new
+                    {
+                        network = "tcp",
+                        security = "tls",
+                        tlsSettings = new
+                        {
+                            alpn = new[] { "http/1.1" },
+                            certificates = new[]
+                            {
+                                new
+                                {
+                                    certificateFile = $"/var/lib/frogplug/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/{self.Domain}/{self.Domain}.crt",
+                                    keyFile = $"/var/lib/frogplug/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/{self.Domain}/{self.Domain}.key"
+                                }
+                            }
                         }
                     },
                     sniffing = new { enabled = true, destOverride = new[] { "http", "tls", "quic" }, routeOnly = true }
@@ -272,7 +333,7 @@ public static class XrayConfigBuilder
         if (self.HasRole("Entry") && self.HasRole("RuExit") && !self.HasRole("WhitelistEntry"))
         {
             var directEmails = activeUsers
-                .Where(user => user.IsEnabled && user.AllowReality)
+                .Where(user => user.IsEnabled && (user.AllowReality || user.AllowXhttp))
                 .Select(user => DirectProfile.UserEmail(user.Id))
                 .ToArray();
             if (directEmails.Length > 0)
@@ -330,8 +391,7 @@ public static class XrayConfigBuilder
             {
                 levels = new Dictionary<string, object>
                 {
-                    // Default is 300 seconds. XHTTP download streams can be legitimately idle longer.
-                    ["0"] = new { connIdle = 1800, statsUserUplink = true, statsUserDownlink = true }
+                    ["0"] = new { connIdle = 300, statsUserUplink = true, statsUserDownlink = true }
                 },
                 system = new
                 {

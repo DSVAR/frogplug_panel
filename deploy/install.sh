@@ -78,6 +78,7 @@ configure_firewall() {
     ufw allow "${ssh_port}/tcp"
     ufw allow 80/tcp
     ufw allow 443/tcp
+    ufw allow 16905/tcp
     ufw allow "${NODE_EXTRA_PORTS:-443/udp}"
     ufw --force enable
 }
@@ -104,14 +105,17 @@ prepare_node_directories() {
     [[ -s "${NODE_CONFIG_DIR}/haproxy/haproxy.cfg" ]] || cat > "${NODE_CONFIG_DIR}/haproxy/haproxy.cfg" <<'EOF'
 global
     daemon
+    maxconn 16384
 
 defaults
     mode tcp
+    maxconn 16384
+    option tcpka
     timeout connect 5s
-    timeout client 1h
-    timeout server 1h
-    timeout tunnel 1h
-    timeout client-fin 30s
+    timeout client 5m
+    timeout server 5m
+    timeout tunnel 10m
+    timeout client-fin 15s
 
 frontend frogplug-https
     bind :443

@@ -37,9 +37,10 @@ public sealed class HaproxyConfigBuilderTests
     {
         var config = HaproxyConfigBuilder.Build(false, null);
 
-        Assert.Contains("timeout client 1h", config);
-        Assert.Contains("timeout server 1h", config);
-        Assert.Contains("timeout tunnel 1h", config);
+        Assert.Contains("maxconn 16384", config);
+        Assert.Contains("timeout client 5m", config);
+        Assert.Contains("timeout server 5m", config);
+        Assert.Contains("timeout tunnel 10m", config);
         Assert.DoesNotContain("\r\n", config);
     }
 

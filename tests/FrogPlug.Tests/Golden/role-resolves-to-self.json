@@ -15,7 +15,7 @@
   "policy": {
     "levels": {
       "0": {
-        "connIdle": 1800,
+        "connIdle": 300,
         "statsUserUplink": true,
         "statsUserDownlink": true
       }

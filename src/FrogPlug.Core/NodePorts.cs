@@ -10,6 +10,7 @@ public static class NodePorts
     public const int TelegramWebMtproxyStats = 2399;
     public const int CaddyTls = 8443;
     public const int Hysteria = 443;
+    public const int VlessTls = 16905;
     public const int Api = 10085;
     public const int Socks = 10808;
 }

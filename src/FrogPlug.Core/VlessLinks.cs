@@ -10,6 +10,14 @@ public static class VlessLinks
             + $"&sid={Uri.EscapeDataString(node.RealityShortId)}&type=tcp#{Uri.EscapeDataString(remark)}";
     }
 
+    public static string Tls(NodeSpec node, UserSpec user, string remark)
+    {
+        var domain = Uri.EscapeDataString(node.Domain ?? string.Empty);
+        return $"vless://{user.VlessUuid}@{node.Address}:{NodePorts.VlessTls}?security=tls"
+            + $"&sni={domain}&alpn=http/1.1&fp={Uri.EscapeDataString(node.RealityFingerprint)}"
+            + $"&type=tcp&packetEncoding=xudp&encryption=none#{Uri.EscapeDataString(remark)}";
+    }
+
     // XHTTP: свой домен использует TLS, чужой — Reality.
     public static string Xhttp(NodeSpec node, UserSpec user, string remark)
     {

@@ -19,8 +19,8 @@ public static class HappRouting
             "DoU",
             string.Empty,
             "77.88.8.8",
-            "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geoip.dat",
-            "https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/geosite.dat",
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat",
+            "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat",
             string.Empty,
             new Dictionary<string, string>
             {

@@ -15,7 +15,7 @@
   "policy": {
     "levels": {
       "0": {
-        "connIdle": 1800,
+        "connIdle": 300,
         "statsUserUplink": true,
         "statsUserDownlink": true
       }
@@ -112,6 +112,45 @@
         "xhttpSettings": {
           "path": "/xhttp",
           "mode": "auto"
+        }
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": true
+      }
+    },
+    {
+      "tag": "vless-tls",
+      "listen": "0.0.0.0",
+      "port": 16905,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "id": "11111111-1111-1111-1111-000000000001",
+            "email": "u1"
+          }
+        ],
+        "decryption": "none"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "tls",
+        "tlsSettings": {
+          "alpn": [
+            "http/1.1"
+          ],
+          "certificates": [
+            {
+              "certificateFile": "/var/lib/frogplug/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/vpn.example/vpn.example.crt",
+              "keyFile": "/var/lib/frogplug/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/vpn.example/vpn.example.key"
+            }
+          ]
         }
       },
       "sniffing": {

@@ -44,7 +44,7 @@ public sealed class SubscriptionServiceTests
         var links = await service.GetLinks(user);
 
         Assert.Equal(
-            [SubscriptionLinkProtocol.Xhttp, SubscriptionLinkProtocol.Reality],
+            [SubscriptionLinkProtocol.Tls, SubscriptionLinkProtocol.Xhttp],
             links.Select(item => item.Protocol));
         Assert.All(links, item => Assert.StartsWith("vless://" + user.VlessUuid, item.Link));
         Assert.All(links, item => Assert.Equal("CZ", item.CountryCode));
@@ -58,6 +58,7 @@ public sealed class SubscriptionServiceTests
         node.Role |= NodeRole.RuExit;
         var user = await fixture.Clients.Create(new ClientUserInput("fast", null));
         await fixture.Db.SaveChangesAsync();
+        await fixture.Settings.SetDirectRuOnDevice(false);
         var service = new SubscriptionService(fixture.Db, fixture.Settings);
 
         var links = await service.GetLinks(user);
@@ -69,9 +70,9 @@ public sealed class SubscriptionServiceTests
     }
 
     [Theory]
-    [InlineData(true, true, MaskMode.OwnDomain, new[] { "Xhttp", "Reality" })]
-    [InlineData(true, false, MaskMode.OwnDomain, new[] { "Reality" })]
-    [InlineData(false, true, MaskMode.OwnDomain, new[] { "Reality" })]
+    [InlineData(true, true, MaskMode.OwnDomain, new[] { "Tls", "Xhttp" })]
+    [InlineData(true, false, MaskMode.OwnDomain, new[] { "Tls" })]
+    [InlineData(false, true, MaskMode.OwnDomain, new[] { "Tls" })]
     [InlineData(true, true, MaskMode.ForeignSite, new[] { "Reality", "Xhttp" })]
     public async Task Entry_order_preserves_allowed_protocols(
         bool allowXhttp, bool nodeXhttpEnabled, MaskMode maskMode, string[] expected)
@@ -175,7 +176,7 @@ public sealed class SubscriptionServiceTests
 
         var body = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(result.Body));
         var line = Assert.Single(body.Split('\n'));
-        Assert.Contains("security=reality", line);
+        Assert.Contains("security=tls", line);
     }
 
     [Fact]

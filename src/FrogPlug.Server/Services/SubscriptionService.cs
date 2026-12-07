@@ -56,6 +56,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
             .ToListAsync();
         var userSpec = new UserSpec { Id = user.Id, Name = user.Name, VlessUuid = user.VlessUuid };
         var links = new List<SubscriptionLinkEntry>();
+        var directRuOnDevice = await settings.GetDirectRuOnDevice();
         var entryCount = nodes.Count(node => node.RealityEnabled || node.XhttpEnabled);
         foreach (var node in nodes)
         {
@@ -71,18 +72,42 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
             }
 
             var spec = ToSpec(node);
+            var hasTls = !whitelist
+                && node.MaskMode == MaskMode.OwnDomain
+                && !string.IsNullOrWhiteSpace(node.Domain)
+                && node.RealityEnabled
+                && user.AllowReality;
             var xhttpFirst = node.MaskMode == MaskMode.OwnDomain
                 && user.AllowXhttp && node.XhttpEnabled
                 && !string.IsNullOrWhiteSpace(node.Domain);
 
-            if (!whitelist && node.Role.HasFlag(NodeRole.RuExit) && node.RealityEnabled && user.AllowReality)
+            if (!directRuOnDevice && !whitelist && node.Role.HasFlag(NodeRole.RuExit))
             {
                 var directUser = userSpec with { VlessUuid = DirectProfile.UserUuid(user.VlessUuid) };
-                links.Add(new SubscriptionLinkEntry(
-                    SubscriptionLinkProtocol.Reality,
-                    node.Name,
-                    node.Country,
-                    VlessLinks.Reality(spec, directUser, NodeRemarks.Direct(spec, user.Name, entryCount > 1))));
+                if (hasTls)
+                {
+                    links.Add(new SubscriptionLinkEntry(
+                        SubscriptionLinkProtocol.Tls,
+                        node.Name,
+                        node.Country,
+                        VlessLinks.Tls(spec, directUser, NodeRemarks.Direct(spec, user.Name, entryCount > 1))));
+                }
+                else if (xhttpFirst)
+                {
+                    links.Add(new SubscriptionLinkEntry(
+                        SubscriptionLinkProtocol.Xhttp,
+                        node.Name,
+                        node.Country,
+                        VlessLinks.Xhttp(spec, directUser, NodeRemarks.Direct(spec, user.Name, entryCount > 1))));
+                }
+                else if (node.RealityEnabled && user.AllowReality)
+                {
+                    links.Add(new SubscriptionLinkEntry(
+                        SubscriptionLinkProtocol.Reality,
+                        node.Name,
+                        node.Country,
+                        VlessLinks.Reality(spec, directUser, NodeRemarks.Direct(spec, user.Name, entryCount > 1))));
+                }
             }
 
             void AddReality(bool primary)
@@ -111,10 +136,23 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                     VlessLinks.Xhttp(spec, userSpec, NodeRemarks.Xhttp(spec, user.Name, entryCount > 1, primary))));
             }
 
-            if (xhttpFirst)
+            var hasHysteria = ProtocolAvailability.Hysteria2 && user.AllowHysteria && node.HysteriaEnabled;
+            if (hasTls)
+            {
+                links.Add(new SubscriptionLinkEntry(
+                    SubscriptionLinkProtocol.Tls,
+                    node.Name,
+                    node.Country,
+                    VlessLinks.Tls(spec, userSpec, NodeRemarks.Reality(spec, user.Name, entryCount > 1, primary: true))));
+                AddXhttp(false);
+            }
+            else if (xhttpFirst)
             {
                 AddXhttp(true);
-                AddReality(false);
+                if (!hasHysteria)
+                {
+                    AddReality(false);
+                }
             }
             else
             {
@@ -122,7 +160,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                 AddXhttp(false);
             }
 
-            if (ProtocolAvailability.Hysteria2 && user.AllowHysteria && node.HysteriaEnabled)
+            if (hasHysteria)
             {
                 links.Add(new SubscriptionLinkEntry(
                     SubscriptionLinkProtocol.Hysteria,
@@ -333,6 +371,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
 public enum SubscriptionLinkProtocol
 {
     Reality,
+    Tls,
     Xhttp,
     Hysteria
 }
