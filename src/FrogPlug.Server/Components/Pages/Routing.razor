@@ -1,9 +1,13 @@
 @page "/routing"
 @rendermode InteractiveServer
+@using FrogPlug.Core
 @using FrogPlug.Server.Services
 @using FrogPlug.Server.Components.Shared
 @inject RoutingService Service
 @inject NodeService Nodes
+@inject IAgentClient Agent
+@inject AgentTunnelRegistry Tunnels
+@inject ToastService Toast
 
 <PageTitle>Маршрутизация</PageTitle>
 <div class="page-heading">
@@ -61,6 +65,80 @@
 <div class="routing-actions">
     <button class="secondary-button" @onclick="Seed">Восстановить правила по умолчанию</button>
 </div>
+<section class="panel routing-catcher-panel">
+    <div class="page-heading">
+        <div>
+            <h2>Ловец адресов</h2>
+            <p class="muted">Показывает последние домены из логов Xray на Entry-нодах (банки, антифрод, CDN), чтобы в один клик добавить правило маршрутизации.</p>
+        </div>
+        <div class="action-buttons">
+            <button class="secondary-button" type="button" disabled="@ScanningDomains" @onclick="CaptureBaseline">
+                Зафиксировать фон
+            </button>
+            <button class="primary-button" type="button" disabled="@ScanningDomains" @onclick="ScanDomains">
+                @(ScanningDomains ? "Проверка…" : "Проверить адреса")
+            </button>
+        </div>
+    </div>
+    <div class="toolbar">
+        <div class="input-with-icon toolbar-search">
+            <Icon Name="search" />
+            <input class="form-control" placeholder="Фильтр по домену (например, bank, sber, google)"
+                   aria-label="Фильтр по домену" @bind="DomainFilter" @bind:event="oninput" />
+        </div>
+        <label class="check-field">
+            <input type="checkbox" @bind="HidePopular" />
+            <span>Скрывать популярные (Instagram, YouTube и др.)</span>
+        </label>
+        <label class="check-field">
+            <input type="checkbox" @bind="OnlyUnmatched" />
+            <span>Только без правил</span>
+        </label>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(CatcherError))
+    {
+        <p class="form-error">@CatcherError</p>
+    }
+    @if (FilteredCaughtDomains.Count > 0)
+    {
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Домен</th>
+                        <th>Куда ушёл</th>
+                        <th>Запросов</th>
+                        <th>Последний раз</th>
+                        <th>Добавить правило</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in FilteredCaughtDomains.Take(60))
+                    {
+                        <tr>
+                            <td><code>@item.Domain</code></td>
+                            <td>@FormatRouteLabel(item.LastRoute)</td>
+                            <td>@item.Count</td>
+                            <td>@item.LastSeen</td>
+                            <td>
+                                <div class="action-buttons">
+                                    <button class="small-button" type="button" @onclick="(() => QuickAdd(item.Domain, TargetRuExit))">RU-выход</button>
+                                    <button class="small-button" type="button" @onclick="(() => QuickAdd(item.Domain, TargetExit))">Exit</button>
+                                    <button class="small-button danger-button" type="button" @onclick="(() => QuickAdd(item.Domain, TargetBlock))">Блок</button>
+                                    <button class="small-button" type="button" @onclick="(() => OpenCreateForDomain(item.Domain))">Настроить…</button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else if (HasScannedDomains)
+    {
+        <p class="empty-state">Подходящих доменов не найдено.</p>
+    }
+</section>
 <Modal Title="@(EditingId is null ? "Новое правило" : "Изменить правило")" Visible="EditVisible" OnClose="CloseEdit">
 <Body>
 @if (!string.IsNullOrWhiteSpace(Error))
@@ -91,6 +169,7 @@
 <option value="direct">Напрямую</option>
 <option value="block">Блокировать</option>
 <option value="role:RuExit">RU-выход</option>
+<option value="role:Exit">Зарубежный выход (Exit)</option>
 <option value="role:GoogleExit">Google-выход</option>
 @foreach (var node in NodeItems)
 {
@@ -111,12 +190,23 @@
 </Body>
 </Modal>
 @code {
+    private const string TargetRuExit = "role:RuExit";
+    private const string TargetExit = "role:Exit";
+    private const string TargetBlock = "block";
     private List<RoutingRule> Rules = [];
     private List<Node> NodeItems = [];
+    private List<CaughtDomainEntry> CaughtDomains = [];
     private bool EditVisible;
     private int? EditingId;
     private RuleForm Form = new();
     private string? Error;
+    private string? CatcherError;
+    private string DomainFilter = string.Empty;
+    private bool OnlyUnmatched = true;
+    private bool HidePopular = true;
+    private HashSet<string> BaselineDomains = new(StringComparer.OrdinalIgnoreCase);
+    private bool ScanningDomains;
+    private bool HasScannedDomains;
     private string ExitLabel => string.Join(", ", NodeItems.Where(item => item.Role.HasFlag(NodeRole.Exit))
         .Select(item => item.Name).DefaultIfEmpty("нет зарубежного выхода"));
     protected override async Task OnInitializedAsync() { await Load();
@@ -158,6 +248,123 @@
     await Load();
     }
     private void CloseEdit() => EditVisible = false;
+
+    private IReadOnlyList<CaughtDomainEntry> FilteredCaughtDomains => CaughtDomains
+        .Where(item => string.IsNullOrWhiteSpace(DomainFilter)
+            || item.Domain.Contains(DomainFilter.Trim(), StringComparison.OrdinalIgnoreCase))
+        .Where(item => !HidePopular || !XrayAccessLogParser.IsPopularNoise(item.Domain))
+        .Where(item => !BaselineDomains.Contains(item.Domain))
+        .Where(item => !OnlyUnmatched || !HasMatchingRule(item.Domain))
+        .ToList();
+
+    private async Task CaptureBaseline()
+    {
+        await ScanDomains();
+        BaselineDomains = CaughtDomains.Select(item => item.Domain).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Toast.Success("Текущие адреса зафиксированы — теперь откройте банк и нажмите «Проверить адреса»");
+    }
+
+    private bool HasMatchingRule(string domain)
+    {
+        return Rules.Any(rule => rule.MatchType switch
+        {
+            RoutingMatchType.Full => string.Equals(domain, rule.Value, StringComparison.OrdinalIgnoreCase),
+            RoutingMatchType.Domain => string.Equals(domain, rule.Value, StringComparison.OrdinalIgnoreCase)
+                || domain.EndsWith("." + rule.Value, StringComparison.OrdinalIgnoreCase),
+            _ => false
+        });
+    }
+
+    private async Task ScanDomains()
+    {
+        if (ScanningDomains)
+        {
+            return;
+        }
+
+        ScanningDomains = true;
+        CatcherError = null;
+        try
+        {
+            var entryNodes = NodeItems
+                .Where(node => node.IsEnabled && node.Role.HasFlag(NodeRole.Entry) && Tunnels.IsConnected(node.Id))
+                .ToList();
+            if (entryNodes.Count == 0)
+            {
+                CatcherError = "Нет подключённых Entry-нод для чтения логов.";
+                return;
+            }
+
+            var combined = new List<CaughtDomainEntry>();
+            foreach (var node in entryNodes)
+            {
+                try
+                {
+                    var logs = await Agent.GetLogs(node, 300);
+                    combined.AddRange(XrayAccessLogParser.ParseDomains(logs?.Xray));
+                }
+                catch
+                {
+                    // Пропускаем недоступную ноду, если остальные ответили.
+                }
+            }
+
+            CaughtDomains = combined
+                .GroupBy(item => item.Domain, StringComparer.OrdinalIgnoreCase)
+                .Select(group =>
+                {
+                    var latest = group.OrderByDescending(x => x.LastSeen, StringComparer.Ordinal).First();
+                    return new CaughtDomainEntry(group.Key, latest.LastRoute, group.Sum(x => x.Count), latest.LastSeen);
+                })
+                .OrderByDescending(item => item.LastSeen, StringComparer.Ordinal)
+                .ThenByDescending(item => item.Count)
+                .ToList();
+            HasScannedDomains = true;
+        }
+        finally
+        {
+            ScanningDomains = false;
+        }
+    }
+
+    private async Task QuickAdd(string domain, string target)
+    {
+        try
+        {
+            await Service.Add(new RoutingRuleInput(RoutingMatchType.Domain, domain, target, true, "Из ловца адресов"));
+            await Load();
+            Toast.Success($"Правило для {domain} добавлено");
+        }
+        catch (ValidationException exception)
+        {
+            Toast.Error(exception.Message);
+        }
+    }
+
+    private void OpenCreateForDomain(string domain)
+    {
+        EditingId = null;
+        Error = null;
+        Form = new() { Type = "Domain", Value = domain, Target = TargetRuExit, Comment = "Из ловца адресов" };
+        EditVisible = true;
+    }
+
+    private string FormatRouteLabel(string route)
+    {
+        if (route.StartsWith("node-", StringComparison.OrdinalIgnoreCase) && int.TryParse(route[5..], out var id))
+        {
+            return NodeItems.FirstOrDefault(n => n.Id == id)?.Name ?? route;
+        }
+        if (string.Equals(route, "direct", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Напрямую";
+        }
+        if (string.Equals(route, "block", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Блокировать";
+        }
+        return route;
+    }
     private static string TypeLabel(RoutingMatchType type) => type switch
     {
         RoutingMatchType.Geoip => "GeoIP",

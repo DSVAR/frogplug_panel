@@ -1,3 +1,4 @@
+@implements IDisposable
 @inject FrogPlug.Server.Services.NodeService Nodes
 @inject FrogPlug.Server.Services.ClientUserService Users
 
@@ -44,8 +45,31 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Navigation.LocationChanged += OnLocationChanged;
+        await RefreshCountsAsync();
+    }
+
+    private async Task RefreshCountsAsync()
+    {
         NodeCount = (await Nodes.List()).Count;
         UserCount = (await Users.List()).Count;
+    }
+
+    private async void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        try
+        {
+            await RefreshCountsAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
     }
 
     private static string Initial(string? login)

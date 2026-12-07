@@ -21,6 +21,11 @@ public static class NodeRemarks
         return Build(node, userName, "Дополнительный", includeNode);
     }
 
+    public static string Direct(NodeSpec node, string userName, bool includeNode)
+    {
+        return Build(node, userName, "Быстрый RU", includeNode);
+    }
+
     public static string Mtproto(NodeSpec node, string userName, bool includeNode)
     {
         return Build(node, userName, "MTProto", includeNode);

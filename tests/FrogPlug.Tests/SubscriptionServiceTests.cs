@@ -7,6 +7,21 @@ namespace FrogPlug.Tests;
 public sealed class SubscriptionServiceTests
 {
     [Fact]
+    public async Task Happ_routing_uses_existing_subscription_switches()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+
+        Assert.StartsWith("happ://routing/onadd/", await service.GetHappRoutingLink());
+
+        await fixture.Settings.SetDirectRuOnDevice(false);
+        Assert.Equal("happ://routing/off", await service.GetHappRoutingLink());
+
+        await fixture.Settings.SetHappRoutingEnabled(false);
+        Assert.Null(await service.GetHappRoutingLink());
+    }
+
+    [Fact]
     public async Task Unknown_token_returns_no_user()
     {
         await using var fixture = await ServiceFixture.CreateAsync();
@@ -33,6 +48,24 @@ public sealed class SubscriptionServiceTests
             links.Select(item => item.Protocol));
         Assert.All(links, item => Assert.StartsWith("vless://" + user.VlessUuid, item.Link));
         Assert.All(links, item => Assert.Equal("CZ", item.CountryCode));
+    }
+
+    [Fact]
+    public async Task Ru_exit_entry_adds_a_separate_direct_reality_profile()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.Role |= NodeRole.RuExit;
+        var user = await fixture.Clients.Create(new ClientUserInput("fast", null));
+        await fixture.Db.SaveChangesAsync();
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+
+        var links = await service.GetLinks(user);
+
+        Assert.Equal(3, links.Count);
+        Assert.StartsWith($"vless://{DirectProfile.UserUuid(user.VlessUuid)}@", links[0].Link);
+        Assert.Contains(Uri.EscapeDataString("Быстрый RU"), links[0].Link);
+        Assert.StartsWith($"vless://{user.VlessUuid}@", links[1].Link);
     }
 
     [Theory]

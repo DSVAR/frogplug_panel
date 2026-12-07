@@ -34,6 +34,7 @@ public static class AuditActions
     public const string NodeAgentUrl = "node.agent.url";
     public const string NodeFingerprintTrust = "node.fingerprint.trust";
     public const string NodeFingerprintReset = "node.fingerprint.reset";
+    public const string NodeXrayRestart = "node.xray.restart";
     public const string RoutingCreate = "routing.create";
     public const string RoutingUpdate = "routing.update";
     public const string RoutingDelete = "routing.delete";
@@ -78,6 +79,7 @@ public static class AuditLabels
         [AuditActions.NodeAgentUrl] = "Изменён URL агента",
         [AuditActions.NodeFingerprintTrust] = "Подтверждён отпечаток агента",
         [AuditActions.NodeFingerprintReset] = "Сброшен отпечаток агента",
+        [AuditActions.NodeXrayRestart] = "Перезапущен Xray",
         [AuditActions.RoutingCreate] = "Создано правило маршрутизации",
         [AuditActions.RoutingUpdate] = "Изменено правило маршрутизации",
         [AuditActions.RoutingDelete] = "Удалено правило маршрутизации",
@@ -114,6 +116,7 @@ public static class AuditLabels
         [AuditActions.NodeAgentUrl] = AuditTone.Info,
         [AuditActions.NodeFingerprintTrust] = AuditTone.Info,
         [AuditActions.NodeFingerprintReset] = AuditTone.Warning,
+        [AuditActions.NodeXrayRestart] = AuditTone.Warning,
         [AuditActions.RoutingCreate] = AuditTone.Success,
         [AuditActions.RoutingUpdate] = AuditTone.Info,
         [AuditActions.RoutingDelete] = AuditTone.Danger,

@@ -6,6 +6,8 @@ namespace FrogPlug.Server.Services;
 public interface IAgentClient
 {
     Task<AgentStatus?> GetStatus(Node node, CancellationToken cancellationToken = default);
+    Task<ComponentStatus?> RestartXray(Node node, CancellationToken cancellationToken = default)
+        => Task.FromResult<ComponentStatus?>(null);
     Task<TrafficStats?> GetStats(Node node, bool reset, CancellationToken cancellationToken = default);
     Task<NodeLogsResponse?> GetLogs(Node node, int lines = 120, CancellationToken cancellationToken = default)
         => Task.FromResult<NodeLogsResponse?>(null);
@@ -38,6 +40,11 @@ public sealed class AgentClient(AgentTunnelRegistry tunnels) : IAgentClient
     public Task<AgentStatus?> GetStatus(Node node, CancellationToken cancellationToken = default)
     {
         return Send<AgentStatus>(node, HttpMethod.Get, "/status", null, cancellationToken);
+    }
+
+    public Task<ComponentStatus?> RestartXray(Node node, CancellationToken cancellationToken = default)
+    {
+        return Send<ComponentStatus>(node, HttpMethod.Post, "/xray/restart", null, cancellationToken);
     }
 
     public Task<TrafficStats?> GetStats(Node node, bool reset, CancellationToken cancellationToken = default)

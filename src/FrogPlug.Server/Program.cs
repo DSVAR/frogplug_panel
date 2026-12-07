@@ -91,6 +91,7 @@ builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<FirstSetupService>();
 builder.Services.AddScoped<DatabaseBackupService>();
 builder.Services.AddScoped<DashboardService>();
+builder.Services.AddScoped<XrayControlService>();
 builder.Services.AddScoped<OpenFluxService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<AdminAuthService>();
@@ -345,6 +346,11 @@ static async Task<IResult> BuildSubscriptionResponse(
     {
         context.Response.Headers["support-url"] = result.SupportUrl;
     }
+    if (context.Request.Headers.UserAgent.ToString().StartsWith("Happ", StringComparison.OrdinalIgnoreCase)
+        && await subscriptions.GetHappRoutingLink() is { } happRouting)
+    {
+        context.Response.Headers["routing"] = happRouting;
+    }
 
     var baseUrl = result.PublicBaseUrl ?? $"{context.Request.Scheme}://{context.Request.Host}{context.Request.PathBase}";
     baseUrl = publicLinks.GetSubscriptionBaseUrl(baseUrl);
@@ -352,6 +358,21 @@ static async Task<IResult> BuildSubscriptionResponse(
     var encodedFileName = Uri.EscapeDataString(result.ProfileTitle);
     context.Response.Headers["content-disposition"] =
         $"attachment; filename=\"subscription\"; filename*=UTF-8''{encodedFileName}";
+
+    var requestedFormat = context.Request.Query["format"].ToString();
+    var userAgent = context.Request.Headers.UserAgent.ToString();
+    var clientFormat = requestedFormat switch
+    {
+        "singbox" or "xray" => requestedFormat,
+        _ when userAgent.Contains("Hiddify", StringComparison.OrdinalIgnoreCase) => "singbox",
+        _ => null
+    };
+    if (clientFormat is not null
+        && await subscriptions.BuildClientJsonProfile(token, clientFormat) is { } clientJson)
+    {
+        return Results.Text(clientJson, "application/json; charset=utf-8");
+    }
+
     return Results.Text(result.Body, "text/plain; charset=utf-8");
 }
 

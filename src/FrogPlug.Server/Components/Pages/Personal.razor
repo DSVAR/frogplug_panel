@@ -54,6 +54,9 @@ else
                 <input id="subscription-url" readonly value="@SubscriptionUrl" />
                 <button type="button" data-copy-target="subscription-url">Копировать</button>
             </div>
+            <a class="personal-button" href="hiddify://import/@Uri.EscapeDataString(SubscriptionUrl)">Открыть в Hiddify</a>
+            <a class="personal-button" href="happ://add/@Uri.EscapeDataString(SubscriptionUrl)">Открыть в Happ</a>
+            <CopyField Label="Для NekoBox / Xray (RU напрямую)" Value="@($"{SubscriptionUrl}?format=xray")" />
         </section>
         <section class="personal-section personal-qr-section">
             <h2>QR-код для другого устройства</h2>

@@ -4,6 +4,7 @@
 @inject DashboardService Dashboard
 @inject ClientUserService Users
 @inject SyncQueue SyncQueue
+@inject XrayControlService XrayControl
 @inject ToastService Toast
 
 <PageTitle>Обзор</PageTitle>
@@ -50,6 +51,27 @@
             </div>
         </section>
         <section class="card">
+            <div class="card-h"><h2>Xray</h2><span class="legend">Состояние ядра на нодах</span></div>
+            @foreach (var node in XrayStatuses)
+            {
+                <div class="list-row">
+                    <span>
+                        <b>@node.NodeName</b>
+                        <small>@XrayHint(node)</small>
+                    </span>
+                    <span>
+                        <span class="chip @(node.Active ? "chip-success" : "chip-danger")">@XrayLabel(node)</span>
+                        <button class="btn btn-sm"
+                                type="button"
+                                disabled="@(RestartingNodeId is not null)"
+                                @onclick="(() => AskRestart(node))">
+                            @(RestartingNodeId == node.NodeId ? "Перезапускается…" : "Перезапустить")
+                        </button>
+                    </span>
+                </div>
+            }
+        </section>
+        <section class="card">
             <div class="card-h"><h2>Истекают за 7 дней</h2><a href="users?status=expiring">Все @Data.Expiring.Total →</a></div>
             @foreach (var user in Data.Expiring.Items)
             {
@@ -76,9 +98,19 @@
     </div>
 }
 
+<ConfirmDialog Visible="RestartConfirmVisible"
+               Text="@RestartConfirmText"
+               OnCancel="CancelRestart"
+               OnConfirm="RestartXray" />
+
 @code {
     private DashboardData? Data;
+    private IReadOnlyList<XrayNodeStatus> XrayStatuses = [];
     private DateTime Updated = DateTime.UtcNow;
+    private XrayNodeStatus? RestartNode;
+    private int? RestartingNodeId;
+    private bool RestartConfirmVisible;
+    private string RestartConfirmText = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -88,7 +120,64 @@
     private async Task Refresh()
     {
         Data = await Dashboard.Get();
+        XrayStatuses = await XrayControl.List();
         Updated = DateTime.UtcNow;
+    }
+
+    private void AskRestart(XrayNodeStatus node)
+    {
+        RestartNode = node;
+        RestartConfirmText = $"Перезапустить Xray на ноде {node.NodeName}? Активные подключения кратковременно прервутся.";
+        RestartConfirmVisible = true;
+    }
+
+    private void CancelRestart()
+    {
+        RestartConfirmVisible = false;
+        RestartNode = null;
+    }
+
+    private async Task RestartXray()
+    {
+        if (RestartNode is null)
+        {
+            return;
+        }
+
+        var node = RestartNode;
+        RestartConfirmVisible = false;
+        RestartingNodeId = node.NodeId;
+        try
+        {
+            await XrayControl.Restart(node.NodeId);
+            Toast.Success($"Xray на ноде {node.NodeName} перезапущен");
+        }
+        catch (Exception exception)
+        {
+            Toast.Error($"Не удалось перезапустить Xray на {node.NodeName}: {exception.Message}");
+        }
+        finally
+        {
+            RestartNode = null;
+            RestartingNodeId = null;
+            await Refresh();
+        }
+    }
+
+    private static string XrayLabel(XrayNodeStatus node) => node.AgentOnline
+        ? node.Active ? "Работает" : "Не отвечает"
+        : "Нода не в сети";
+
+    private static string XrayHint(XrayNodeStatus node)
+    {
+        if (!string.IsNullOrWhiteSpace(node.Error))
+        {
+            return node.Error;
+        }
+
+        var version = string.IsNullOrWhiteSpace(node.Version) ? "версия неизвестна" : node.Version;
+        var seen = node.LastSeenAt is null ? "нет успешных проверок" : $"проверено {node.LastSeenAt.Value.ToLocalTime():dd.MM HH:mm}";
+        return $"{version} · {seen}";
     }
 
     private void ApplyAll()

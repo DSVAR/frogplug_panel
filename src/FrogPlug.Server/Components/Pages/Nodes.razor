@@ -19,7 +19,12 @@
 
 <div class="page-heading">
     <h1>Ноды</h1>
-    <button class="primary-button" type="button" @onclick="OpenCreate">Добавить ноду</button>
+    <div class="action-buttons">
+        <button class="secondary-button" type="button" @onclick="UpdateGeoAll" disabled="@UpdatingGeoAll">
+            @(UpdatingGeoAll ? "Обновление geo…" : "Обновить geo на всех нодах")
+        </button>
+        <button class="primary-button" type="button" @onclick="OpenCreate">Добавить ноду</button>
+    </div>
 </div>
 
 <section class="panel table-wrap">
@@ -74,7 +79,7 @@
                     </td>
                     <td>@Format.Bytes(Traffic24Hours(node))</td>
                     <td>@(node.IsOnline ? "Да" : "Нет")</td>
-                    <td>@(node.XrayVersion ?? "вЂ”")</td>
+                    <td>@(node.XrayVersion ?? "—")</td>
                     <td><Meter Value="@(node.IsOnline ? (int)node.CpuPercent : 0)" Label="Загрузка CPU" /></td>
                     <td><span class="status-badge @StateClass(node)" title="@LastSeenTitle(node)">@StateLabel(node)</span></td>
                     <td>
@@ -243,11 +248,11 @@
                                             <td>@candidate.Ip</td>
                                             <td>@candidate.HandshakeMs</td>
                                             <td>
-                                                <button class="small-button" type="button" @onclick="(() => SelectMask(candidate.Host))">Р’ Reality</button>
+                                                <button class="small-button" type="button" @onclick="(() => SelectMask(candidate.Host))">В Reality</button>
                                                 @if (Form.MaskMode == MaskMode.ForeignSite)
                                                 {
                                                     <button class="small-button" type="button" @onclick="(() => SelectMtprotoMask(candidate.Host))">
-                                                        Р’ FakeTLS
+                                                        В FakeTLS
                                                     </button>
                                                 }
                                             </td>
@@ -752,6 +757,48 @@
         catch (Exception exception)
         {
             XrayError = AgentMessage(exception);
+        }
+    }
+
+    private bool UpdatingGeoAll;
+
+    private async Task UpdateGeoAll()
+    {
+        if (UpdatingGeoAll)
+        {
+            return;
+        }
+
+        UpdatingGeoAll = true;
+        var updated = 0;
+        var failed = 0;
+        try
+        {
+            foreach (var node in Items.Where(item => item.IsEnabled && Tunnels.IsConnected(item.Id)))
+            {
+                try
+                {
+                    await Agent.UpdateGeo(node);
+                    updated++;
+                }
+                catch
+                {
+                    failed++;
+                }
+            }
+
+            if (failed == 0)
+            {
+                Toast.Success($"Базы geo обновлены на {updated} нодах");
+            }
+            else
+            {
+                Toast.Error($"Geo обновлены: {updated}, с ошибкой: {failed}");
+            }
+        }
+        finally
+        {
+            UpdatingGeoAll = false;
         }
     }
 

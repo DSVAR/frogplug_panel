@@ -49,6 +49,17 @@ public static class XrayConfigBuilder
             realityClients.AddRange(activeUsers
                 .Where(user => user.IsEnabled && (user.AllowReality || (self.HasRole("WhitelistEntry") && user.AllowWhitelist)))
                 .Select(user => new { id = user.VlessUuid, email = $"u{user.Id}", flow = "xtls-rprx-vision" }));
+            if (self.HasRole("RuExit") && !self.HasRole("WhitelistEntry"))
+            {
+                realityClients.AddRange(activeUsers
+                    .Where(user => user.IsEnabled && user.AllowReality)
+                    .Select(user => new
+                    {
+                        id = DirectProfile.UserUuid(user.VlessUuid),
+                        email = DirectProfile.UserEmail(user.Id),
+                        flow = "xtls-rprx-vision"
+                    }));
+            }
         }
 
         // Каскад на другие ноды.
@@ -149,9 +160,16 @@ public static class XrayConfigBuilder
             .Concat(rolePools.Values.SelectMany(pool => pool.Select(node => $"node-{node.Id}")))
             .Distinct()
             .ToArray();
+        var cascadeSockopt = new { tcpNoDelay = true, tcpKeepAliveInterval = 30 };
         var outbounds = new List<object>
         {
-            new { tag = "direct", protocol = "freedom", settings = new { domainStrategy = "UseIPv4" } },
+            new
+            {
+                tag = "direct",
+                protocol = "freedom",
+                settings = new { domainStrategy = "UseIPv4" },
+                streamSettings = new { sockopt = cascadeSockopt }
+            },
             new { tag = "block", protocol = "blackhole" }
         };
         foreach (var target in targets)
@@ -181,6 +199,7 @@ public static class XrayConfigBuilder
                     {
                         network = "xhttp",
                         security = "tls",
+                        sockopt = cascadeSockopt,
                         tlsSettings = new
                         {
                             serverName = node.Domain,
@@ -204,7 +223,7 @@ public static class XrayConfigBuilder
                         new
                         {
                             address = node.Address,
-                port = NodePorts.Public,
+                            port = NodePorts.Public,
                             users = new[] { new { id = self.CascadeUuid, flow = "xtls-rprx-vision", encryption = "none" } }
                         }
                     }
@@ -213,9 +232,10 @@ public static class XrayConfigBuilder
                 {
                     network = "tcp",
                     security = "reality",
+                    sockopt = cascadeSockopt,
                     realitySettings = new
                     {
-                    serverName = RealityServerName(node),
+                        serverName = RealityServerName(node),
                         password = node.RealityPublicKey,
                         shortId = node.RealityShortId,
                         fingerprint = node.RealityFingerprint
@@ -248,6 +268,17 @@ public static class XrayConfigBuilder
         if (cascadeEmails.Length > 0)
         {
             routingRules.Add(new { type = "field", user = cascadeEmails, outboundTag = "direct" });
+        }
+        if (self.HasRole("Entry") && self.HasRole("RuExit") && !self.HasRole("WhitelistEntry"))
+        {
+            var directEmails = activeUsers
+                .Where(user => user.IsEnabled && user.AllowReality)
+                .Select(user => DirectProfile.UserEmail(user.Id))
+                .ToArray();
+            if (directEmails.Length > 0)
+            {
+                routingRules.Add(new { type = "field", user = directEmails, outboundTag = "direct" });
+            }
         }
         var nonBlockRules = rules.Where(rule => rule.IsEnabled &&
             !string.Equals(rule.Target, "block", StringComparison.OrdinalIgnoreCase));
@@ -320,7 +351,7 @@ public static class XrayConfigBuilder
             {
                 subjectSelector = balancers.SelectMany(item => item.selector).ToArray(),
                 probeUrl = "https://cp.cloudflare.com/generate_204",
-                probeInterval = "10s",
+                probeInterval = "45s",
                 enableConcurrency = true
             };
         }

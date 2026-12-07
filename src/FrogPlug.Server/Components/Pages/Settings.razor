@@ -71,14 +71,14 @@
                 <label class="settings-switch" for="direct-ru">
                     <span>
                         <strong>Русские сайты на устройстве</strong>
-                        <small>Добавляет маршрутизацию для Happ.</small>
+                        <small>Включает прямой выход для RU-сайтов (Happ, Hiddify, Xray/sing-box).</small>
                     </span>
                     <InputCheckbox id="direct-ru" @bind-Value="Form.DirectRuOnDevice" />
                 </label>
                 <label class="settings-switch" for="happ-routing">
                     <span>
-                        <strong>Маршрутизация Happ</strong>
-                        <small>Передавать правила маршрутизации клиентам Happ.</small>
+                        <strong>Заголовок маршрутизации Happ</strong>
+                        <small>Передавать заголовок routing клиентам Happ (для Hiddify/Xray не требуется).</small>
                     </span>
                     <InputCheckbox id="happ-routing" @bind-Value="Form.HappRoutingEnabled" />
                 </label>
@@ -231,6 +231,12 @@
 
     private async Task SendTelegramTest()
     {
+        if (!string.IsNullOrWhiteSpace(Form.TelegramBotToken) || !string.IsNullOrWhiteSpace(Form.TelegramChatId))
+        {
+            await Service.SetTelegramBotToken(Form.TelegramBotToken);
+            await Service.SetTelegramChatId(Form.TelegramChatId);
+        }
+
         if (await Telegram.Send("Тестовое сообщение VPN"))
         {
             Toast.Success("Тестовое сообщение отправлено");
@@ -249,10 +255,17 @@
             return;
         }
 
-        var addresses = await Dns.GetHostAddressesAsync(Form.PanelDomain.Trim());
-        DomainCheckResult = addresses.Length == 0
-            ? "DNS-записи не найдены"
-            : $"Найдены: {string.Join(", ", addresses.Select(address => address.ToString()))}";
+        try
+        {
+            var addresses = await Dns.GetHostAddressesAsync(Form.PanelDomain.Trim());
+            DomainCheckResult = addresses.Length == 0
+                ? "DNS-записи не найдены"
+                : $"Найдены: {string.Join(", ", addresses.Select(address => address.ToString()))}";
+        }
+        catch (Exception ex)
+        {
+            DomainCheckResult = $"Не удалось проверить домен: {ex.Message}";
+        }
     }
 
     private sealed class SettingsForm

@@ -138,6 +138,31 @@ public sealed class XrayConfigBuilderTests
     }
 
     [Fact]
+    public void Ru_entry_accepts_direct_profile_and_routes_it_without_cascade()
+    {
+        var main = Node(1, "Entry, RuExit");
+        var exit = Node(2, "Exit");
+        var user = new UserSpec
+        {
+            Id = 7,
+            VlessUuid = Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            AllowReality = true
+        };
+
+        var config = JsonNode.Parse(XrayConfigBuilder.Build(main, [main, exit], [user], []))!.AsObject();
+        var inbounds = config["inbounds"]!.AsArray();
+        var reality = inbounds.Single(item => (string?)item!["tag"] == "vless-reality")!;
+        var directClient = reality["settings"]!["clients"]!.AsArray()
+            .Single(item => (string?)item!["email"] == DirectProfile.UserEmail(user.Id))!;
+        var directRule = RoutingRules(config)
+            .Single(rule => rule!["user"] is JsonArray users && users.Any(value => (string?)value == DirectProfile.UserEmail(user.Id)))!;
+
+        Assert.Equal(DirectProfile.UserUuid(user.VlessUuid).ToString(), (string?)directClient["id"]);
+        Assert.Equal("direct", (string?)directRule["outboundTag"]);
+        Assert.Equal("node-2", (string?)RoutingRules(config).Last()!["outboundTag"]);
+    }
+
+    [Fact]
     public void Single_exit_is_used_without_balancer()
     {
         var main = Node(1, "Entry, RuExit");

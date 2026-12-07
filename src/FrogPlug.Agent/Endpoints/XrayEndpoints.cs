@@ -9,6 +9,7 @@ public static class XrayEndpoints
     {
         app.MapPost("/xray/config", ApplyConfigAsync);
         app.MapGet("/xray/stats", GetStatsAsync);
+        app.MapPost("/xray/restart", RestartAsync);
         app.MapPost("/xray/update", UpdateAsync);
     }
 
@@ -30,6 +31,28 @@ public static class XrayEndpoints
     private static async Task<IResult> GetStatsAsync(bool? reset, XrayManager manager, CancellationToken token)
     {
         return Results.Ok(await manager.GetStatsAsync(reset == true, token));
+    }
+
+    private static async Task<IResult> RestartAsync(
+        XrayManager manager,
+        IServiceController services,
+        ICommandRunner runner,
+        AgentOptions options,
+        CancellationToken token)
+    {
+        var restart = await manager.RestartAsync(token);
+        if (restart.ExitCode != 0)
+        {
+            var error = string.Concat(restart.StandardOutput, restart.StandardError).Trim();
+            return Results.BadRequest(new { error = string.IsNullOrWhiteSpace(error) ? "Не удалось перезапустить Xray" : error });
+        }
+
+        var active = await services.IsActiveAsync("xray", token);
+        var version = await runner.RunAsync(options.XrayBinary, ["version"], TimeSpan.FromSeconds(10), token);
+        return Results.Ok(new ComponentStatus(
+            version.ExitCode == 0,
+            active.ExitCode == 0,
+            version.StandardOutput.Split('\n').FirstOrDefault()));
     }
 
     private static async Task<IResult> UpdateAsync(XrayUpdateRequest request, XrayUpdater updater, CancellationToken token)

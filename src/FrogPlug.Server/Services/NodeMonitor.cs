@@ -86,8 +86,7 @@ public sealed class NodeMonitor(
 
         foreach (var pair in stats.Users)
         {
-            if (!pair.Key.StartsWith("u", StringComparison.OrdinalIgnoreCase) ||
-                !int.TryParse(pair.Key[1..], out var userId))
+            if (!TryGetUserId(pair.Key, out var userId))
             {
                 continue;
             }
@@ -192,4 +191,22 @@ public sealed class NodeMonitor(
     }
 
     private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
+
+    private static bool TryGetUserId(string email, out int userId)
+    {
+        userId = 0;
+        if (!email.StartsWith("u", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var value = email.AsSpan(1);
+        var separator = value.IndexOf('-');
+        if (separator >= 0)
+        {
+            value = value[..separator];
+        }
+
+        return int.TryParse(value, out userId);
+    }
 }

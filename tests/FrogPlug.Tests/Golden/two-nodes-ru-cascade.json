@@ -106,6 +106,12 @@
       "protocol": "freedom",
       "settings": {
         "domainStrategy": "UseIPv4"
+      },
+      "streamSettings": {
+        "sockopt": {
+          "tcpNoDelay": true,
+          "tcpKeepAliveInterval": 30
+        }
       }
     },
     {
@@ -133,6 +139,10 @@
       "streamSettings": {
         "network": "tcp",
         "security": "reality",
+        "sockopt": {
+          "tcpNoDelay": true,
+          "tcpKeepAliveInterval": 30
+        },
         "realitySettings": {
           "serverName": "",
           "password": "node-2-public-key",

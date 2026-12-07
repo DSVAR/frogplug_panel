@@ -51,7 +51,7 @@ public sealed class GeoUpdater
                 continue;
             }
 
-            var url = $"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/{name}";
+            var url = $"https://github.com/runetfreedom/russia-v2ray-rules-dat/releases/latest/download/{name}";
             var data = await client.GetByteArrayAsync(url, cancellationToken);
             var checksum = await client.GetStringAsync(url + ".sha256sum", cancellationToken);
             var expected = AgentParsers.ParseSha256Sum(checksum);

@@ -38,7 +38,7 @@ public sealed class SettingsService(AppDbContext db)
     public async Task<string> GetExitBalanceStrategy()
     {
         var value = await Get("ExitBalanceStrategy");
-        return value is "leastPing" or "roundRobin" ? value : "roundRobin";
+        return value is "leastPing" or "roundRobin" ? value : "leastPing";
     }
 
     public async Task<int> GetSubscriptionUpdateHours()

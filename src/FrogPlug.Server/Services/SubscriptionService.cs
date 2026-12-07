@@ -9,6 +9,18 @@ namespace FrogPlug.Server.Services;
 
 public sealed class SubscriptionService(AppDbContext db, SettingsService settings)
 {
+    public async Task<string?> GetHappRoutingLink()
+    {
+        if (!await settings.GetHappRoutingEnabled())
+        {
+            return null;
+        }
+
+        return await settings.GetDirectRuOnDevice()
+            ? HappRouting.BuildDirectRuProfile()
+            : "happ://routing/off";
+    }
+
     // Сборка подписки для Happ.
     public async Task<(ClientUser? User, string Body, string ProfileTitle, string? SupportUrl, int UpdateHours, string? PublicBaseUrl)> Build(string token)
     {
@@ -62,6 +74,16 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
             var xhttpFirst = node.MaskMode == MaskMode.OwnDomain
                 && user.AllowXhttp && node.XhttpEnabled
                 && !string.IsNullOrWhiteSpace(node.Domain);
+
+            if (!whitelist && node.Role.HasFlag(NodeRole.RuExit) && node.RealityEnabled && user.AllowReality)
+            {
+                var directUser = userSpec with { VlessUuid = DirectProfile.UserUuid(user.VlessUuid) };
+                links.Add(new SubscriptionLinkEntry(
+                    SubscriptionLinkProtocol.Reality,
+                    node.Name,
+                    node.Country,
+                    VlessLinks.Reality(spec, directUser, NodeRemarks.Direct(spec, user.Name, entryCount > 1))));
+            }
 
             void AddReality(bool primary)
             {
@@ -252,6 +274,52 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
         XhttpEnabled = node.XhttpEnabled,
         CascadeUuid = node.CascadeUuid
     };
+
+    public async Task<string?> BuildClientJsonProfile(string token, string format)
+    {
+        if (!await settings.GetDirectRuOnDevice())
+        {
+            return null;
+        }
+
+        var user = await db.ClientUsers.FirstOrDefaultAsync(item => item.SubscriptionToken == token);
+        if (user is null || !user.IsActiveAt(DateTime.UtcNow))
+        {
+            return null;
+        }
+
+        var nodes = await db.Nodes
+            .Where(node => node.IsEnabled && node.Role.HasFlag(NodeRole.Entry))
+            .OrderBy(node => node.Role.HasFlag(NodeRole.WhitelistEntry))
+            .ThenBy(node => node.Name)
+            .ToListAsync();
+
+        var specs = nodes
+            .Where(node => !node.Role.HasFlag(NodeRole.WhitelistEntry) || user.AllowWhitelist)
+            .Select(ToSpec)
+            .ToArray();
+        var userSpec = new UserSpec { Id = user.Id, Name = user.Name, VlessUuid = user.VlessUuid };
+
+        var extraDirectDomains = await db.RoutingRules
+            .Where(rule => rule.IsEnabled
+                && (rule.Target == "direct" || rule.Target == "role:RuExit")
+                && (rule.MatchType == RoutingMatchType.Domain || rule.MatchType == RoutingMatchType.Full))
+            .Select(rule => rule.Value)
+            .ToListAsync();
+
+        var json = format.Equals("xray", StringComparison.OrdinalIgnoreCase)
+            ? ClientProfileBuilder.BuildXrayDirectRu(specs, userSpec, extraDirectDomains)
+            : ClientProfileBuilder.BuildSingBoxDirectRu(specs, userSpec, extraDirectDomains);
+
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        user.LastSubscriptionAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return json;
+    }
 
     private static string Remark(NodeSpec node, bool whitelist)
     {

@@ -14,7 +14,10 @@ public sealed class RoutingService(AppDbContext db, AuditService audit, SyncQueu
         (RoutingMatchType.Domain, "ru", "role:RuExit", string.Empty),
         (RoutingMatchType.Domain, "su", "role:RuExit", string.Empty),
         (RoutingMatchType.Domain, "xn--p1ai", "role:RuExit", string.Empty),
+        (RoutingMatchType.Domain, "tatar", "role:RuExit", string.Empty),
         (RoutingMatchType.Geoip, "ru", "role:RuExit", string.Empty),
+        (RoutingMatchType.Domain, "sypexgeo.net", "direct", "RU GeoIP чекер"),
+        (RoutingMatchType.Domain, "2ip.io", "direct", "RU IP чекер"),
         (RoutingMatchType.Geosite, "google", "role:Exit", string.Empty)
     ];
 
@@ -139,9 +142,9 @@ public sealed class RoutingService(AppDbContext db, AuditService audit, SyncQueu
         }
 
         (rules[index].Order, rules[otherIndex].Order) = (rules[otherIndex].Order, rules[index].Order);
-        await NormalizeOrder();
         await audit.Write(AuditActions.RoutingMove, rules[index].Value);
         await db.SaveChangesAsync();
+        syncQueue?.RequestAll();
     }
 
     private async Task NormalizeOrder()

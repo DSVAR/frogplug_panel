@@ -7,6 +7,6 @@
     protected override async Task OnInitializedAsync()
     {
         var target = await Db.Admins.AnyAsync() ? "login" : "setup";
-        Navigation.NavigateTo(target, replace: true);
+        Navigation.NavigateTo(target, forceLoad: true, replace: true);
     }
 }

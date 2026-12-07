@@ -13,7 +13,7 @@ public sealed class RoutingServiceTests
         await fixture.Routing.SeedDefaultsAsync();
         await fixture.Routing.SeedDefaultsAsync();
         var rules = await fixture.Routing.List();
-        Assert.Equal(8, rules.Count);
+        Assert.Equal(11, rules.Count);
         Assert.Equal("block", rules[0].Target);
     }
 
@@ -23,10 +23,20 @@ public sealed class RoutingServiceTests
         await using var fixture = await ServiceFixture.CreateAsync();
         await fixture.Routing.SeedDefaultsAsync();
         var rules = await fixture.Routing.List();
+        var firstId = rules[0].Id;
+        var secondId = rules[1].Id;
+
         await fixture.Routing.MoveDown(rules[0].Id);
-        await fixture.Routing.MoveUp(rules[0].Id);
-        var orders = (await fixture.Routing.List()).Select(rule => rule.Order).ToArray();
-        Assert.Equal(Enumerable.Range(1, 8), orders);
+        var moved = await fixture.Routing.List();
+        Assert.Equal(secondId, moved[0].Id);
+        Assert.Equal(firstId, moved[1].Id);
+
+        await fixture.Routing.MoveUp(firstId);
+        var restored = await fixture.Routing.List();
+        Assert.Equal(firstId, restored[0].Id);
+        Assert.Equal(secondId, restored[1].Id);
+        var orders = restored.Select(rule => rule.Order).ToArray();
+        Assert.Equal(Enumerable.Range(1, 11), orders);
     }
 
     [Fact]
