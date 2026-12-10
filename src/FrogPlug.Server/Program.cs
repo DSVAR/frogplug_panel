@@ -81,6 +81,7 @@ builder.Services.AddScoped<AgentClient>();
 builder.Services.AddScoped<IAgentClient>(services => services.GetRequiredService<AgentClient>());
 builder.Services.AddScoped<NodeSyncService>();
 builder.Services.AddSingleton<SyncQueue>();
+builder.Services.AddSingleton<ExitHealthTracker>();
 builder.Services.AddHostedService<SyncWorker>();
 builder.Services.AddScoped<NodeMonitor>();
 builder.Services.AddHostedService<NodeMonitorWorker>();

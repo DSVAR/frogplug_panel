@@ -13,7 +13,8 @@ public sealed class NodeSyncService(
     OpenFluxService? openFlux = null,
     SettingsService? settings = null,
     ITelegramNotifier? notifier = null,
-    ILogger<NodeSyncService>? logger = null)
+    ILogger<NodeSyncService>? logger = null,
+    ExitHealthTracker? exitHealth = null)
 {
     public Task SyncNode(int nodeId, CancellationToken cancellationToken = default)
     {
@@ -149,6 +150,19 @@ public sealed class NodeSyncService(
         var users = await db.ClientUsers.AsNoTracking().ToListAsync(cancellationToken);
         var rules = await db.RoutingRules.AsNoTracking().ToListAsync(cancellationToken);
         var self = ToSpec(node);
+        if (exitHealth is not null)
+        {
+            var healthyExits = nodes.Count(item =>
+                item.IsEnabled &&
+                item.Role.HasFlag(NodeRole.Exit) &&
+                !exitHealth.IsQuarantined(item.Id));
+            if (healthyExits > 0)
+            {
+                nodes = nodes
+                    .Where(item => !(item.Role.HasFlag(NodeRole.Exit) && !item.Role.HasFlag(NodeRole.Entry) && exitHealth.IsQuarantined(item.Id)))
+                    .ToList();
+            }
+        }
         var allNodes = nodes.Select(ToSpec).ToArray();
         var activeUsers = users
             .Where(user => ClientUserService.GetStatus(user, UtcNow) == ClientStatus.Active)

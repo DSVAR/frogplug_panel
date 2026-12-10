@@ -134,7 +134,7 @@ public sealed class XrayConfigBuilderTests
         Assert.Equal("roundRobin", (string?)balancer["strategy"]!["type"]);
         Assert.Equal("block", (string?)balancer["fallbackTag"]);
         Assert.Equal("balancer-exit", (string?)RoutingRules(config).Last()!["balancerTag"]);
-        Assert.NotNull(config["observatory"]);
+        Assert.NotNull(config["burstObservatory"]);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class XrayConfigBuilderTests
 
         Assert.Null(config["routing"]!["balancers"]);
         Assert.Equal("node-2", (string?)RoutingRules(config).Last()!["outboundTag"]);
-        Assert.Null(config["observatory"]);
+        Assert.Null(config["burstObservatory"]);
     }
 
     [Fact]

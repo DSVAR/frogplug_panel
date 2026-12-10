@@ -407,12 +407,16 @@ public static class XrayConfigBuilder
         };
         if (balancers.Length > 0)
         {
-            config["observatory"] = new
+            config["burstObservatory"] = new
             {
                 subjectSelector = balancers.SelectMany(item => item.selector).ToArray(),
-                probeUrl = "https://cp.cloudflare.com/generate_204",
-                probeInterval = "45s",
-                enableConcurrency = true
+                pingConfig = new
+                {
+                    destination = "https://cp.cloudflare.com/generate_204",
+                    interval = "15s",
+                    sampling = 5,
+                    timeout = "3s"
+                }
             };
         }
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
