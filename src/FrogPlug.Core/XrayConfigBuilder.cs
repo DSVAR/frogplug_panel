@@ -251,7 +251,7 @@ public static class XrayConfigBuilder
                             new
                             {
                                 address = node.Address,
-                                port = NodePorts.Public,
+                                port = NodePorts.Cascade,
                                 users = new[] { new { id = self.CascadeUuid, encryption = "none" } }
                             }
                         }
@@ -284,7 +284,7 @@ public static class XrayConfigBuilder
                         new
                         {
                             address = node.Address,
-                            port = NodePorts.Public,
+                            port = NodePorts.Cascade,
                             users = new[] { new { id = self.CascadeUuid, flow = "xtls-rprx-vision", encryption = "none" } }
                         }
                     }
