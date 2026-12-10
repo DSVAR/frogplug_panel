@@ -186,7 +186,8 @@
         "port": null,
         "inboundTag": [
           "vless-reality",
-          "vless-xhttp"
+          "vless-xhttp",
+          "vless-tls"
         ]
       }
     ]

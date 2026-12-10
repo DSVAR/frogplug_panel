@@ -354,7 +354,7 @@ public static class XrayConfigBuilder
         var whitelistExit = WhitelistExitTarget(self, enabledNodes);
         if (whitelistExit.StartsWith("node-", StringComparison.Ordinal))
         {
-            routingRules.Add(new { type = "field", inboundTag = new[] { "vless-reality", "vless-xhttp" }, outboundTag = whitelistExit });
+            routingRules.Add(new { type = "field", inboundTag = new[] { "vless-reality", "vless-xhttp", "vless-tls" }, outboundTag = whitelistExit });
         }
         else if (useExitPoolByDefault)
         {
@@ -582,7 +582,7 @@ public static class XrayConfigBuilder
     private static RoutingObject ToDefaultExitRule(RouteDestination destination) => new()
     {
         type = "field",
-        inboundTag = new[] { "vless-reality", "vless-xhttp" },
+        inboundTag = new[] { "vless-reality", "vless-xhttp", "vless-tls" },
         outboundTag = destination.OutboundTag,
         balancerTag = destination.BalancerTag
     };
