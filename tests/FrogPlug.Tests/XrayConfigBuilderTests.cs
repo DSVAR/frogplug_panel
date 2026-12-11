@@ -77,12 +77,13 @@ public sealed class XrayConfigBuilderTests
         Assert.Equal("h2", (string?)stream["tlsSettings"]!["alpn"]![0]);
         Assert.Equal("auto", (string?)stream["xhttpSettings"]!["mode"]);
         Assert.Equal(own.Address, (string?)destination["address"]);
-        Assert.Equal(2053, (int)destination["port"]!);
+        Assert.Equal(443, (int)destination["port"]!);
         Assert.Equal(self.CascadeUuid.ToString(), (string?)user["id"]);
         Assert.Null(user["flow"]);
         var other = outbounds.Single(o => (string?)o!["tag"] == "node-2")!;
         Assert.Equal("reality", (string?)other["streamSettings"]!["security"]);
-        Assert.Equal("xtls-rprx-vision", (string?)other["settings"]!["vnext"]![0]!["users"]![0]!["flow"]);
+        Assert.Null(other["settings"]!["vnext"]![0]!["users"]![0]!["flow"]);
+        Assert.True((bool)other["mux"]!["enabled"]!);
     }
 
     [Fact]

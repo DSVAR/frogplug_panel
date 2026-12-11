@@ -285,9 +285,15 @@ public static class XrayConfigBuilder
                         {
                             address = node.Address,
                             port = NodePorts.Cascade,
-                            users = new[] { new { id = self.CascadeUuid, flow = "xtls-rprx-vision", encryption = "none" } }
+                            users = new[] { new { id = self.CascadeUuid, encryption = "none" } }
                         }
                     }
+                },
+                mux = new
+                {
+                    enabled = true,
+                    concurrency = 8,
+                    xudpConcurrency = 8
                 },
                 streamSettings = new
                 {
@@ -413,9 +419,9 @@ public static class XrayConfigBuilder
                 pingConfig = new
                 {
                     destination = "https://cp.cloudflare.com/generate_204",
-                    interval = "15s",
-                    sampling = 5,
-                    timeout = "3s"
+                    interval = "60s",
+                    sampling = 2,
+                    timeout = "5s"
                 }
             };
         }

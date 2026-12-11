@@ -3,7 +3,7 @@ namespace FrogPlug.Core;
 public static class NodePorts
 {
     public const int Public = 443;
-    public const int Cascade = 2053;
+    public const int Cascade = 443;
     public const int Reality = 4431;
     public const int Xhttp = 10443;
     public const int Mtproto = 2443;

@@ -125,16 +125,20 @@
         "vnext": [
           {
             "address": "203.0.113.2",
-            "port": 2053,
+            "port": 443,
             "users": [
               {
                 "id": "00000000-0000-0000-0000-000000000001",
-                "flow": "xtls-rprx-vision",
                 "encryption": "none"
               }
             ]
           }
         ]
+      },
+      "mux": {
+        "enabled": true,
+        "concurrency": 8,
+        "xudpConcurrency": 8
       },
       "streamSettings": {
         "network": "tcp",
