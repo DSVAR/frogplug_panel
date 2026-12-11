@@ -72,9 +72,9 @@ public static class XrayConfigBuilder
             }
         }
 
-        // Каскад на другие ноды.
+        // Каскад на другие ноды (без flow, т.к. исходящий каскад использует mux).
         realityClients.AddRange(cascadeNodes
-            .Select(node => new { id = node.CascadeUuid, email = $"node{node.Id}", flow = "xtls-rprx-vision" }));
+            .Select(node => new { id = node.CascadeUuid, email = $"node{node.Id}" }));
 
         // XHTTP использует Reality-транспорт и при отключённом протоколе Reality.
         if (hasUserRealityInbound || xhttpInbound || cascadeNodes.Length > 0)
