@@ -18,7 +18,50 @@
 </div>
 <button class="primary-button" @onclick="OpenCreate">Добавить правило</button>
 </div>
-<section class="panel table-wrap routing-rules-panel">
+<section class="panel routing-rule-controls">
+    <div class="toolbar">
+        <input class="form-control" aria-label="Поиск правил" placeholder="Поиск по всем категориям: домен, комментарий, маршрут"
+               @bind="RuleSearch" @bind:event="oninput" @bind:after="ResetRulePages" />
+        <label>На странице
+            <select class="form-control" @bind="RulePageSize" @bind:after="ResetRulePages">
+                <option value="25">25</option><option value="50">50</option><option value="100">100</option>
+            </select>
+        </label>
+    </div>
+    <p class="muted">Всего правил: @Rules.Count. Категории меняют только отображение. Номер и стрелки относятся к общему порядку применения, а не к позиции внутри категории.</p>
+    <p class="muted">Спам отдельно не размечен: в эту группу попадают блокировки с пометкой «спам» или «spam» в комментарии.</p>
+</section>
+@foreach (var category in RoutingRuleList.Categories)
+{
+    var items = RoutingRuleList.Filter(Rules, category, RuleSearch);
+    var total = Rules.Count(r => RoutingRuleList.Category(r) == category);
+    var page = RoutingRuleList.ClampPage(RulePages.GetValueOrDefault(category, 1), items.Count, RulePageSize);
+    var pages = RoutingRuleList.PageCount(items.Count, RulePageSize);
+    var expanded = OpenRuleGroups.Contains(category) || !string.IsNullOrWhiteSpace(RuleSearch);
+    var groupId = "routing-group-" + Array.IndexOf(RoutingRuleList.Categories, category);
+<section class="panel routing-rule-group" @key="category">
+    <button class="routing-group-toggle" type="button" aria-expanded="@expanded" aria-controls="@groupId"
+            disabled="@(!string.IsNullOrWhiteSpace(RuleSearch))" @onclick="() => ToggleRuleGroup(category)">
+        <span>@(expanded ? "▾" : "▸") @category</span>
+        <span class="muted">@(string.IsNullOrWhiteSpace(RuleSearch) ? total.ToString() : $"{items.Count} / {total}")</span>
+    </button>
+    @if (expanded)
+    {
+    <div id="@groupId">
+    @if (items.Count == 0)
+    {
+        <p class="empty-state">@(string.IsNullOrWhiteSpace(RuleSearch) ? "В этой категории пока нет правил." : "По запросу ничего не найдено.")</p>
+    }
+    else
+    {
+    <div class="routing-pagination" aria-label="@($"Страницы: {category}")">
+        <button class="small-button" type="button" disabled="@(page == 1)" @onclick="() => SetRulePage(category, 1)">Первая</button>
+        <button class="small-button" type="button" disabled="@(page == 1)" @onclick="() => SetRulePage(category, page - 1)">← Назад</button>
+        <span>Страница @(page) из @pages · @((page - 1) * RulePageSize + 1)–@(Math.Min(page * RulePageSize, items.Count)) из @items.Count</span>
+        <button class="small-button" type="button" disabled="@(page == pages)" @onclick="() => SetRulePage(category, page + 1)">Далее →</button>
+        <button class="small-button" type="button" disabled="@(page == pages)" @onclick="() => SetRulePage(category, pages)">Последняя</button>
+    </div>
+    <div class="table-wrap routing-rules-panel">
 <table class="data-table">
 <thead>
 <tr>
@@ -34,9 +77,9 @@
 </tr>
 </thead>
 <tbody>
-@foreach (var rule in Rules)
+@foreach (var rule in items.Skip((page - 1) * RulePageSize).Take(RulePageSize))
 {
-    <tr>
+    <tr @key="rule.Id">
 <td>@rule.Order</td>
 <td>@TypeLabel(rule.MatchType)</td>
 <td>@rule.Value</td>
@@ -57,7 +100,12 @@
 }
 </tbody>
 </table>
+    </div>
+    }
+    </div>
+    }
 </section>
+}
 <section class="panel routing-final-route">
 <strong>Финальный маршрут MAIN</strong>
 <p class="muted">Все сайты, не совпавшие с правилами RU, направляются в: @ExitLabel</p>
@@ -194,6 +242,16 @@
     private const string TargetExit = "role:Exit";
     private const string TargetBlock = "block";
     private List<RoutingRule> Rules = [];
+    private string RuleSearch = "";
+    private int RulePageSize = 25;
+    private HashSet<string> OpenRuleGroups = ["Основные правила"];
+    private Dictionary<string, int> RulePages = [];
+    private void ResetRulePages() => RulePages.Clear();
+    private void SetRulePage(string category, int page) => RulePages[category] = page;
+    private void ToggleRuleGroup(string category)
+    {
+        if (!OpenRuleGroups.Add(category)) OpenRuleGroups.Remove(category);
+    }
     private List<Node> NodeItems = [];
     private List<CaughtDomainEntry> CaughtDomains = [];
     private bool EditVisible;

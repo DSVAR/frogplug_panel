@@ -13,8 +13,7 @@ public sealed class NodeSyncService(
     OpenFluxService? openFlux = null,
     SettingsService? settings = null,
     ITelegramNotifier? notifier = null,
-    ILogger<NodeSyncService>? logger = null,
-    ExitHealthTracker? exitHealth = null)
+    ILogger<NodeSyncService>? logger = null)
 {
     public Task SyncNode(int nodeId, CancellationToken cancellationToken = default)
     {
@@ -150,20 +149,18 @@ public sealed class NodeSyncService(
         var users = await db.ClientUsers.AsNoTracking().ToListAsync(cancellationToken);
         var rules = await db.RoutingRules.AsNoTracking().ToListAsync(cancellationToken);
         var self = ToSpec(node);
-        if (exitHealth is not null)
-        {
-            var healthyExits = nodes.Count(item =>
-                item.IsEnabled &&
-                item.Role.HasFlag(NodeRole.Exit) &&
-                !exitHealth.IsQuarantined(item.Id));
-            if (healthyExits > 0)
-            {
-                nodes = nodes
-                    .Where(item => !(item.Role.HasFlag(NodeRole.Exit) && !item.Role.HasFlag(NodeRole.Entry) && exitHealth.IsQuarantined(item.Id)))
-                    .ToList();
-            }
-        }
+        // Agent reachability is control-plane health, not cascade health.
+        // Keep configured exits/probes present; Xray excludes failed data paths.
         var allNodes = nodes.Select(ToSpec).ToArray();
+        if (settings is not null)
+        {
+            var endpoints = await settings.GetCascadeEndpoints(node.Id);
+            var muxConcurrency = await settings.GetCascadeMuxConcurrency(node.Id);
+            allNodes = allNodes.Select(target => endpoints.TryGetValue(target.Id, out var endpoint)
+                ? target with { CascadeAddress = endpoint.Address.ToString(), CascadePort = endpoint.Port,
+                    CascadeMuxConcurrency = muxConcurrency.GetValueOrDefault(target.Id, target.CascadeMuxConcurrency) }
+                : target).ToArray();
+        }
         var activeUsers = users
             .Where(user => ClientUserService.GetStatus(user, UtcNow) == ClientStatus.Active)
             .Select(user => new UserSpec
@@ -186,7 +183,7 @@ public sealed class NodeSyncService(
             IsEnabled = rule.IsEnabled
         }).ToArray();
         var exitBalanceStrategy = settings is null
-            ? "roundRobin"
+            ? "leastLoad"
             : await settings.GetExitBalanceStrategy();
         return XrayConfigBuilder.Build(self, allNodes, activeUsers, specs, exitBalanceStrategy);
     }

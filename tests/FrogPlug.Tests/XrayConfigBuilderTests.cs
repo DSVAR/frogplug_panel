@@ -5,6 +5,68 @@ namespace FrogPlug.Tests;
 
 public sealed class XrayConfigBuilderTests
 {
+    [Fact]
+    public void Pool_mux_is_single_stream_without_changing_other_outbounds_or_udp()
+    {
+        var main = Node(1, "Entry, RuExit");
+        var pooled = Node(2, "Exit") with { CascadeAddress = "127.0.0.1", CascadePort = 32343, CascadeMuxConcurrency = 1 };
+        var regular = Node(3, "Exit");
+        var outs = Config(main, [main, pooled, regular], [])["outbounds"]!.AsArray();
+        var pool = outs.Single(o => (string?)o!["tag"] == "node-2")!;
+        var old = outs.Single(o => (string?)o!["tag"] == "node-3")!;
+        Assert.Equal(1, (int)pool["mux"]!["concurrency"]!);
+        Assert.Equal(8, (int)pool["mux"]!["xudpConcurrency"]!);
+        Assert.Equal(8, (int)old["mux"]!["concurrency"]!);
+        Assert.Equal(32343, (int)pool["settings"]!["vnext"]![0]!["port"]!);
+    }
+
+    [Fact]
+    public void Thousands_of_adjacent_exact_hosts_share_one_matcher()
+    {
+        var main = Node(1, "Entry, RuExit");
+        var rules = Enumerable.Range(0, 2500).Select(i => new RuleSpec
+        {
+            Order = i, Kind = "Full", Value = $"host{i}.example.com", Target = "role:Exit"
+        }).ToArray();
+        var config = Config(main, [main, Node(2, "Exit"), Node(3, "Exit")], rules);
+        var exact = Assert.Single(RoutingRules(config), r => r!["domain"] is JsonArray);
+        Assert.Equal(2500, exact!["domain"]!.AsArray().Count);
+        Assert.Equal("balancer-exit", (string?)exact["balancerTag"]);
+    }
+
+    [Fact]
+    public void Exact_compaction_does_not_cross_other_targets_or_broader_rules()
+    {
+        var main = Node(1, "Entry, RuExit");
+        RuleSpec Rule(int order, string kind, string target) => new()
+        {
+            Order = order, Kind = kind, Value = "example.com", Target = target
+        };
+        var config = Config(main, [main, Node(2, "Exit")],
+        [Rule(1, "Full", "direct"), Rule(2, "Full", "role:Exit"),
+         Rule(3, "Full", "direct"), Rule(4, "Domain", "direct"), Rule(5, "Full", "direct")]);
+        var domainRules = RoutingRules(config).Where(r => r!["domain"] is JsonArray).ToArray();
+        Assert.Equal(5, domainRules.Length);
+        Assert.All(domainRules, r => Assert.Single(r!["domain"]!.AsArray()));
+        Assert.Equal("node-2", (string?)domainRules[1]!["outboundTag"]);
+        Assert.Equal("domain:example.com", (string?)domainRules[3]!["domain"]![0]);
+    }
+
+    [Fact]
+    public void Compact_blocks_stay_before_cascade_user_guards()
+    {
+        var main = Node(1, "Entry, RuExit");
+        var exit = Node(2, "Exit");
+        var config = Config(exit, [main, exit],
+        [new RuleSpec { Order = 1, Kind = "Full", Value = "ad1.example", Target = "block" },
+         new RuleSpec { Order = 2, Kind = "Full", Value = "ad2.example", Target = "block" }]);
+        var rules = RoutingRules(config).ToList();
+        var block = Assert.Single(rules, r => r!["domain"] is JsonArray);
+        var guard = Assert.Single(rules, r => r!["user"] is JsonArray);
+        Assert.Equal(2, block!["domain"]!.AsArray().Count);
+        Assert.True(rules.IndexOf(block) < rules.IndexOf(guard));
+    }
+
     private static NodeSpec Node(int id, string roles = "Entry", bool enabled = true) => new()
     {
         Id = id,
@@ -132,10 +194,36 @@ public sealed class XrayConfigBuilderTests
         var balancer = config["routing"]!["balancers"]![0]!;
         Assert.Equal("balancer-exit", (string?)balancer["tag"]);
         Assert.Equal(["node-2", "node-3"], balancer["selector"]!.AsArray().Select(item => (string?)item).ToArray());
-        Assert.Equal("roundRobin", (string?)balancer["strategy"]!["type"]);
+        Assert.Equal("leastLoad", (string?)balancer["strategy"]!["type"]);
+        Assert.Equal(2, (int)balancer["strategy"]!["settings"]!["expected"]!);
+        Assert.Equal(0.25, (double)balancer["strategy"]!["settings"]!["tolerance"]!);
+        Assert.Equal("3s", (string?)balancer["strategy"]!["settings"]!["maxRTT"]);
         Assert.Equal("block", (string?)balancer["fallbackTag"]);
         Assert.Equal("balancer-exit", (string?)RoutingRules(config).Last()!["balancerTag"]);
         Assert.NotNull(config["burstObservatory"]);
+        Assert.Equal("15s", (string?)config["burstObservatory"]!["pingConfig"]!["interval"]);
+        Assert.Equal(4, (int)config["burstObservatory"]!["pingConfig"]!["sampling"]!);
+    }
+
+    [Theory]
+    [InlineData("leastPing")]
+    [InlineData("roundRobin")]
+    public void Explicit_legacy_strategy_remains_available(string strategy)
+    {
+        var main = Node(1, "Entry, RuExit");
+        var config = JsonNode.Parse(XrayConfigBuilder.Build(main, [main, Node(2, "Exit"), Node(3, "Exit")], [], [], strategy))!;
+        var actual = config["routing"]!["balancers"]![0]!["strategy"]!;
+        Assert.Equal(strategy, (string?)actual["type"]);
+        Assert.Null(actual["settings"]);
+    }
+
+    [Fact]
+    public void Dead_cascade_sockets_are_bounded_without_changing_direct_traffic()
+    {
+        var main = Node(1, "Entry, RuExit");
+        var outbounds = Config(main, [main, Node(2, "Exit")], [])["outbounds"]!.AsArray();
+        Assert.Equal(15000, (int)outbounds.Single(o => (string?)o!["tag"] == "node-2")!["streamSettings"]!["sockopt"]!["tcpUserTimeout"]!);
+        Assert.Null(outbounds.Single(o => (string?)o!["tag"] == "direct")!["streamSettings"]!["sockopt"]!["tcpUserTimeout"]);
     }
 
     [Fact]

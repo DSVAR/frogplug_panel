@@ -11,32 +11,22 @@ public sealed class NodeMonitor(
     AppDbContext db,
     IAgentClient agent,
     TimeProvider time,
-    ITelegramNotifier? notifier = null,
-    ExitHealthTracker? exitHealth = null,
-    SyncQueue? syncQueue = null)
+    ITelegramNotifier? notifier = null)
 {
     public async Task CollectOnce(CancellationToken cancellationToken = default)
     {
         var nodes = await db.Nodes.Where(item => item.IsEnabled)
             .ToListAsync(cancellationToken);
-        var syncNeeded = false;
         foreach (var node in nodes)
         {
-            if (await CollectNode(node, nodes, cancellationToken))
-            {
-                syncNeeded = true;
-            }
+            await CollectNode(node, cancellationToken);
         }
 
         await NotifyUserTransitions(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
-        if (syncNeeded)
-        {
-            syncQueue?.RequestAll();
-        }
     }
 
-    private async Task<bool> CollectNode(Node node, List<Node> allEnabledNodes, CancellationToken cancellationToken)
+    private async Task CollectNode(Node node, CancellationToken cancellationToken)
     {
         try
         {
@@ -58,17 +48,17 @@ public sealed class NodeMonitor(
 
             if (status is not null || stats is not null)
             {
-                return await RegisterSuccess(node, cancellationToken);
+                await RegisterSuccess(node, cancellationToken);
             }
             else
             {
-                return await RegisterFailure(node, allEnabledNodes, cancellationToken);
+                await RegisterFailure(node, cancellationToken);
             }
         }
         catch
         {
             node.IsOnline = false;
-            return await RegisterFailure(node, allEnabledNodes, cancellationToken);
+            await RegisterFailure(node, cancellationToken);
         }
     }
 
@@ -137,62 +127,35 @@ public sealed class NodeMonitor(
         db.TrafficHourly.RemoveRange(oldRows);
     }
 
-    private async Task<bool> RegisterFailure(Node node, List<Node> allEnabledNodes, CancellationToken cancellationToken)
+    private async Task RegisterFailure(Node node, CancellationToken cancellationToken)
     {
         node.ConsecutiveFailures++;
-        var quarantinedNow = false;
-        if (exitHealth is not null && IsExitOnly(node))
-        {
-            var otherHealthyExits = allEnabledNodes.Any(other =>
-                other.Id != node.Id &&
-                other.Role.HasFlag(NodeRole.Exit) &&
-                !exitHealth.IsQuarantined(other.Id));
-            quarantinedNow = exitHealth.RecordFailure(node.Id, UtcNow, otherHealthyExits);
-            if (quarantinedNow && notifier is not null)
-            {
-                await notifier.Send($"Нода {node.Name} выведена в карантин на 15 мин из-за сбоев", cancellationToken);
-            }
-        }
 
         if (node.ConsecutiveFailures < 3 || node.OfflineNotified)
         {
-            return quarantinedNow;
+            return;
         }
 
         node.OfflineNotified = true;
         if (notifier is not null)
         {
-            await notifier.Send($"Нода недоступна: {node.Name}", cancellationToken);
+            await notifier.Send($"Нет связи с агентом ноды: {node.Name}. Доступность VPN проверяется отдельно ядром Xray.", cancellationToken);
         }
 
-        return quarantinedNow;
     }
 
-    private async Task<bool> RegisterSuccess(Node node, CancellationToken cancellationToken)
+    private async Task RegisterSuccess(Node node, CancellationToken cancellationToken)
     {
         var wasOffline = node.OfflineNotified;
         node.ConsecutiveFailures = 0;
         node.OfflineNotified = false;
-        var recovered = false;
-        if (exitHealth is not null && IsExitOnly(node))
-        {
-            recovered = exitHealth.RecordSuccess(node.Id, UtcNow);
-            if (recovered && notifier is not null)
-            {
-                await notifier.Send($"Нода {node.Name} вышла из карантина и возвращена в балансировщик", cancellationToken);
-            }
-        }
 
         if (wasOffline && notifier is not null)
         {
             await notifier.Send($"Нода снова доступна: {node.Name}", cancellationToken);
         }
 
-        return recovered;
     }
-
-    private static bool IsExitOnly(Node node) =>
-        node.Role.HasFlag(NodeRole.Exit) && !node.Role.HasFlag(NodeRole.Entry);
 
     private async Task NotifyUserTransitions(CancellationToken cancellationToken)
     {

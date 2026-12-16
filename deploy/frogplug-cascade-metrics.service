@@ -1,0 +1,31 @@
+[Unit]
+Description=FrogPlug read-only cascade TCP and interface metrics
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/frogplug-cascade-metrics.conf
+ExecStart=/usr/bin/python3 /usr/local/lib/frogplug/cascade-metrics.py --role ${ROLE}
+Restart=on-failure
+RestartSec=10
+User=root
+UMask=0077
+LogsDirectory=frogplug-cascade-metrics
+LogsDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+MemoryMax=96M
+CPUQuota=5%
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

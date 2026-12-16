@@ -17,10 +17,12 @@
     <div class="form-field">
         <label for="balance-strategy">Стратегия распределения</label>
         <select id="balance-strategy" class="form-control" @bind="Strategy">
+            <option value="leastLoad">Стабильные выходы (рекомендуется)</option>
             <option value="roundRobin">По кругу (Round Robin)</option>
             <option value="leastPing">Минимальная задержка (Least Ping)</option>
         </select>
         <small>При падении всех Exit-нод не-RU трафик блокируется, чтобы не выйти напрямую через RU.</small>
+        <small>«Стабильные выходы» учитывает реальные HTTPS-проверки через каскад: исключает выходы с потерями более 25% или задержкой от 3 с. Статус агента ниже не подтверждает работоспособность VPN.</small>
         <button class="primary-button" type="button" @onclick="Save">Сохранить и применить</button>
     </div>
     @if (ExitNodes.Count == 0)
@@ -33,13 +35,13 @@
     }
     else
     {
-        <div class="alert alert-success"><Icon Name="check" /><span>@ExitNodes.Count зарубежных выхода: новые соединения распределяются по кругу; недоступные ноды исключаются.</span></div>
+        <div class="alert alert-success"><Icon Name="check" /><span>@ExitNodes.Count зарубежных выхода: новые соединения распределяются согласно выбранной стратегии.</span></div>
     }
 </section>
 
 <section class="panel table-wrap">
     <table class="data-table">
-        <thead><tr><th>Нода</th><th>Адрес</th><th>Страна</th><th>Онлайн</th><th>Роль</th></tr></thead>
+        <thead><tr><th>Нода</th><th>Адрес</th><th>Страна</th><th>Связь с агентом</th><th>Роль</th></tr></thead>
         <tbody>
         @foreach (var node in ExitNodes)
         {
@@ -57,7 +59,7 @@
 
 @code {
     private List<Node> ExitNodes = [];
-    private string Strategy = "leastPing";
+    private string Strategy = "leastLoad";
 
     protected override async Task OnInitializedAsync()
     {

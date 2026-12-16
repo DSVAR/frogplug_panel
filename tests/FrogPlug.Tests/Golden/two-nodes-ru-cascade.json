@@ -145,7 +145,8 @@
         "security": "reality",
         "sockopt": {
           "tcpNoDelay": true,
-          "tcpKeepAliveInterval": 30
+          "tcpKeepAliveInterval": 30,
+          "tcpUserTimeout": 15000
         },
         "realitySettings": {
           "serverName": "",

@@ -151,6 +151,7 @@ ufw default deny incoming
 ufw allow "${ssh_port}/tcp"
 ufw allow 80/tcp
 ufw allow 443/tcp
+ufw allow 16905/tcp
 ufw delete allow 8443/tcp || true
 ufw delete allow 2443/tcp || true
 ufw --force enable

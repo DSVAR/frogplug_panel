@@ -5,6 +5,10 @@ public sealed record NodeSpec
     public int Id { get; init; }
     public string Name { get; init; } = string.Empty;
     public string Address { get; init; } = string.Empty;
+    // Per-source internal carrier endpoint. Never used in client subscriptions.
+    public string? CascadeAddress { get; init; }
+    public int CascadePort { get; init; } = NodePorts.Cascade;
+    public int CascadeMuxConcurrency { get; init; } = 8;
     public string Country { get; init; } = string.Empty;
     public string Roles { get; init; } = string.Empty;
     public bool IsEnabled { get; init; } = true;

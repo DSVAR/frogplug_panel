@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net;
 using FrogPlug.Core;
 using FrogPlug.Server.Data;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,58 @@ namespace FrogPlug.Server.Services;
 
 public sealed class SettingsService(AppDbContext db)
 {
+    public async Task<IReadOnlyDictionary<int, int>> GetCascadeMuxConcurrency(int sourceId)
+    {
+        var prefix = $"CascadeMuxConcurrency:{sourceId}:";
+        var rows = await db.Settings.Where(s => s.Key.StartsWith(prefix) && s.Value != null).ToListAsync();
+        var result = new Dictionary<int, int>();
+        foreach (var row in rows)
+        {
+            if (!int.TryParse(row.Key[prefix.Length..], out var target) || target <= 0 || target == sourceId
+                || !int.TryParse(row.Value, out var value) || value is < 1 or > 128)
+                throw new ValidationException("Неверные параметры Mux каскада");
+            result[target] = value;
+        }
+        return result;
+    }
+
+    public Task SetCascadeMuxConcurrency(int sourceId, int targetId, int? concurrency)
+    {
+        if (sourceId <= 0 || targetId <= 0 || sourceId == targetId || concurrency is < 1 or > 128)
+            throw new ValidationException("Неверные параметры Mux каскада");
+        return Set($"CascadeMuxConcurrency:{sourceId}:{targetId}", concurrency?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // Operator-managed carriers are source-specific and loopback-only. Public
+    // node addresses/ports and subscription links remain unchanged.
+    public async Task<IReadOnlyDictionary<int, IPEndPoint>> GetCascadeEndpoints(int sourceId)
+    {
+        var prefix = $"CascadeEndpoint:{sourceId}:";
+        var rows = await db.Settings.Where(s => s.Key.StartsWith(prefix) && s.Value != null).ToListAsync();
+        var result = new Dictionary<int, IPEndPoint>();
+        foreach (var row in rows)
+        {
+            if (!int.TryParse(row.Key[prefix.Length..], out var targetId) || targetId <= 0)
+                throw new ValidationException("Неверный id каскадного выхода");
+            result[targetId] = ParseCascadeEndpoint(row.Value!);
+        }
+        return result;
+    }
+
+    public Task SetCascadeEndpoint(int sourceId, int targetId, string? endpoint)
+    {
+        if (sourceId <= 0 || targetId <= 0 || sourceId == targetId)
+            throw new ValidationException("Неверные id каскадных нод");
+        return Set($"CascadeEndpoint:{sourceId}:{targetId}", endpoint is null ? null : ParseCascadeEndpoint(endpoint).ToString());
+    }
+
+    private static IPEndPoint ParseCascadeEndpoint(string value)
+    {
+        if (!IPEndPoint.TryParse(value, out var endpoint) || !IPAddress.IsLoopback(endpoint.Address) || endpoint.Port == 0)
+            throw new ValidationException("Внутренний каскад должен указывать на loopback IP и порт 1–65535");
+        return endpoint;
+    }
+
     public async Task<string?> GetPublicBaseUrl()
     {
         return await Get("PublicBaseUrl");
@@ -38,7 +91,7 @@ public sealed class SettingsService(AppDbContext db)
     public async Task<string> GetExitBalanceStrategy()
     {
         var value = await Get("ExitBalanceStrategy");
-        return value is "leastPing" or "roundRobin" ? value : "leastPing";
+        return value is "leastLoad" or "leastPing" or "roundRobin" ? value : "leastLoad";
     }
 
     public async Task<int> GetSubscriptionUpdateHours()
@@ -109,7 +162,7 @@ public sealed class SettingsService(AppDbContext db)
     public Task SetDocsDomain(string? value) => Set("DocsDomain", value);
 
     public Task SetExitBalanceStrategy(string value) =>
-        Set("ExitBalanceStrategy", value is "leastPing" ? value : "roundRobin");
+        Set("ExitBalanceStrategy", value is "leastLoad" or "leastPing" or "roundRobin" ? value : "leastLoad");
 
     public Task SetTelegramBotToken(string? value) => Set("TelegramBotToken", value);
 

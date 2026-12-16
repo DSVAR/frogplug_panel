@@ -10,7 +10,7 @@ public static class XrayConfigBuilder
         IReadOnlyList<NodeSpec> allNodes,
         IReadOnlyList<UserSpec> activeUsers,
         IReadOnlyList<RuleSpec> rules,
-        string exitBalanceStrategy = "roundRobin")
+        string exitBalanceStrategy = "leastLoad")
     {
         // IsOnline — кратковременное состояние управляющего туннеля, а не
         // доступность data plane. Не включаем его в конфиг: иначе любой reconnect
@@ -221,7 +221,9 @@ public static class XrayConfigBuilder
             .Concat(rolePools.Values.SelectMany(pool => pool.Select(node => $"node-{node.Id}")))
             .Distinct()
             .ToArray();
-        var cascadeSockopt = new { tcpNoDelay = true, tcpKeepAliveInterval = 30 };
+        // Bound unacknowledged cascade data: Linux's default can retain a dead
+        // mux connection for ~15 minutes. Do not apply this to users' direct traffic.
+        var cascadeSockopt = new { tcpNoDelay = true, tcpKeepAliveInterval = 30, tcpUserTimeout = 15000 };
         var outbounds = new List<object>
         {
             new
@@ -229,7 +231,7 @@ public static class XrayConfigBuilder
                 tag = "direct",
                 protocol = "freedom",
                 settings = new { domainStrategy = "UseIPv4" },
-                streamSettings = new { sockopt = cascadeSockopt }
+                streamSettings = new { sockopt = new { tcpNoDelay = true, tcpKeepAliveInterval = 30 } }
             },
             new { tag = "block", protocol = "blackhole" }
         };
@@ -250,8 +252,8 @@ public static class XrayConfigBuilder
                         {
                             new
                             {
-                                address = node.Address,
-                                port = NodePorts.Cascade,
+                                address = node.CascadeAddress ?? node.Address,
+                                port = node.CascadePort,
                                 users = new[] { new { id = self.CascadeUuid, encryption = "none" } }
                             }
                         }
@@ -283,8 +285,8 @@ public static class XrayConfigBuilder
                     {
                         new
                         {
-                            address = node.Address,
-                            port = NodePorts.Cascade,
+                            address = node.CascadeAddress ?? node.Address,
+                            port = node.CascadePort,
                             users = new[] { new { id = self.CascadeUuid, encryption = "none" } }
                         }
                     }
@@ -292,7 +294,10 @@ public static class XrayConfigBuilder
                 mux = new
                 {
                     enabled = true,
-                    concurrency = 8,
+                    // A pool can isolate bulk TCP streams while retaining warm mux connections.
+                    concurrency = node.CascadeMuxConcurrency is >= 1 and <= 128
+                        ? node.CascadeMuxConcurrency
+                        : throw new ArgumentOutOfRangeException(nameof(node.CascadeMuxConcurrency)),
                     xudpConcurrency = 8
                 },
                 streamSettings = new
@@ -318,7 +323,7 @@ public static class XrayConfigBuilder
                 tag = BalancerTag(pair.Key),
                 selector = pair.Value.Select(node => $"node-{node.Id}").ToArray(),
                 fallbackTag = "block",
-                strategy = new { type = exitBalanceStrategy }
+                strategy = BalanceStrategy(exitBalanceStrategy)
             })
             .ToArray();
 
@@ -330,7 +335,7 @@ public static class XrayConfigBuilder
         };
         var blockRules = rules.Where(rule => rule.IsEnabled && string.Equals(rule.Target, "block", StringComparison.OrdinalIgnoreCase))
             .OrderBy(rule => rule.Order);
-        routingRules.AddRange(blockRules.Select(rule => ToRoutingRule(rule, RouteDestination.Outbound("block"))));
+        routingRules.AddRange(CompactExactDomains(blockRules.Select(rule => ToRoutingRule(rule, RouteDestination.Outbound("block")))));
         var cascadeEmails = cascadeNodes.Select(node => $"node{node.Id}").ToArray();
         if (cascadeEmails.Length > 0)
         {
@@ -354,9 +359,9 @@ public static class XrayConfigBuilder
             nonBlockRules = nonBlockRules.Where(rule => string.Equals(rule.Target, "direct", StringComparison.OrdinalIgnoreCase));
         }
 
-        routingRules.AddRange(nonBlockRules
+        routingRules.AddRange(CompactExactDomains(nonBlockRules
             .OrderBy(rule => rule.Order)
-            .Select(rule => ToRoutingRule(rule, ResolveRouteTarget(rule.Target, self, enabledNodes, rolePools))));
+            .Select(rule => ToRoutingRule(rule, ResolveRouteTarget(rule.Target, self, enabledNodes, rolePools)))));
         var whitelistExit = WhitelistExitTarget(self, enabledNodes);
         if (whitelistExit.StartsWith("node-", StringComparison.Ordinal))
         {
@@ -419,14 +424,27 @@ public static class XrayConfigBuilder
                 pingConfig = new
                 {
                     destination = "https://cp.cloudflare.com/generate_204",
-                    interval = "60s",
-                    sampling = 2,
+                    interval = "15s",
+                    sampling = 4,
                     timeout = "5s"
                 }
             };
         }
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
     }
+
+    private static object BalanceStrategy(string strategy) => strategy switch
+    {
+        "roundRobin" or "leastPing" => new { type = strategy },
+        // leastPing ignores failed samples when calculating latency. A fast but
+        // failing exit must not win over a stable one. Keep both qualified exits
+        // available, but exclude >25% probe failures or RTT >=3 seconds.
+        _ => new
+        {
+            type = "leastLoad",
+            settings = new { expected = 2, maxRTT = "3s", tolerance = 0.25 }
+        }
+    };
 
     private static Dictionary<string, List<NodeSpec>> BuildRolePools(
         NodeSpec self,
@@ -558,6 +576,39 @@ public static class XrayConfigBuilder
     }
 
     private static string BalancerTag(string role) => $"balancer-{role.ToLowerInvariant()}";
+
+    // Merge only adjacent exact-host rules with the same destination. Never cross
+    // a different target, a broader match, or the built-in user/private guards.
+    private static IEnumerable<RoutingObject> CompactExactDomains(IEnumerable<RoutingObject> rules)
+    {
+        RoutingObject? pending = null;
+        var domains = new List<string>();
+        foreach (var rule in rules)
+        {
+            var exact = rule.domain is { Length: 1 } && rule.domain[0].StartsWith("full:", StringComparison.Ordinal);
+            if (pending is not null && (!exact || pending.outboundTag != rule.outboundTag || pending.balancerTag != rule.balancerTag))
+            {
+                pending.domain = domains.ToArray();
+                yield return pending;
+                pending = null;
+                domains.Clear();
+            }
+            if (exact)
+            {
+                pending ??= rule;
+                domains.Add(rule.domain![0]);
+            }
+            else
+            {
+                yield return rule;
+            }
+        }
+        if (pending is not null)
+        {
+            pending.domain = domains.ToArray();
+            yield return pending;
+        }
+    }
 
     private static RoutingObject ToRoutingRule(RuleSpec rule, RouteDestination destination)
     {

@@ -8,6 +8,60 @@ namespace FrogPlug.Tests;
 public sealed class NodeSyncServiceTests
 {
     [Fact]
+    public async Task Pool_mux_setting_reaches_only_configured_carrier()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var source = AddNode(fixture, "entry", NodeRole.Entry | NodeRole.RuExit, "entry.test");
+        var exit = AddNode(fixture, "exit", NodeRole.Exit, null);
+        await fixture.Db.SaveChangesAsync();
+        await fixture.Settings.SetCascadeMuxConcurrency(source.Id, exit.Id, 1);
+        var sync = new NodeSyncService(fixture.Db, new FakeAgentClient(), fixture.Clock, settings: fixture.Settings);
+        using (var original = JsonDocument.Parse(await sync.GetConfig(source.Id)))
+            Assert.Equal(8, original.RootElement.GetProperty("outbounds").EnumerateArray()
+                .Single(o => o.GetProperty("tag").GetString() == $"node-{exit.Id}").GetProperty("mux").GetProperty("concurrency").GetInt32());
+        await fixture.Settings.SetCascadeEndpoint(source.Id, exit.Id, "127.0.0.1:32343");
+        using var config = JsonDocument.Parse(await sync.GetConfig(source.Id));
+        Assert.Equal(1, config.RootElement.GetProperty("outbounds").EnumerateArray()
+            .Single(o => o.GetProperty("tag").GetString() == $"node-{exit.Id}").GetProperty("mux").GetProperty("concurrency").GetInt32());
+    }
+
+    [Fact]
+    public async Task Agent_failures_do_not_remove_exit_or_its_data_plane_probe()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var source = AddNode(fixture, "entry", NodeRole.Entry | NodeRole.RuExit, "entry.test");
+        var first = AddNode(fixture, "first", NodeRole.Exit, null);
+        AddNode(fixture, "second", NodeRole.Exit, null);
+        first.IsOnline = false;
+        first.ConsecutiveFailures = 10;
+        await fixture.Db.SaveChangesAsync();
+        var sync = new NodeSyncService(fixture.Db, new FakeAgentClient(), fixture.Clock, settings: fixture.Settings);
+        using var config = JsonDocument.Parse(await sync.GetConfig(source.Id));
+        Assert.Contains(config.RootElement.GetProperty("outbounds").EnumerateArray(), o => o.GetProperty("tag").GetString() == $"node-{first.Id}");
+        Assert.Contains(config.RootElement.GetProperty("burstObservatory").GetProperty("subjectSelector").EnumerateArray(), o => o.GetString() == $"node-{first.Id}");
+    }
+
+    [Fact]
+    public async Task Internal_carrier_only_changes_source_outbound_not_public_node_address()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var source = AddNode(fixture, "entry", NodeRole.Entry | NodeRole.RuExit, "entry.test");
+        var exit = AddNode(fixture, "exit", NodeRole.Exit, "exit.test");
+        await fixture.Db.SaveChangesAsync();
+        var publicAddress = exit.Address;
+        await fixture.Settings.SetCascadeEndpoint(source.Id, exit.Id, "127.0.0.1:31343");
+        var sync = new NodeSyncService(fixture.Db, new FakeAgentClient(), fixture.Clock, settings: fixture.Settings);
+        using var config = JsonDocument.Parse(await sync.GetConfig(source.Id));
+        var destination = config.RootElement.GetProperty("outbounds").EnumerateArray()
+            .Single(o => o.GetProperty("tag").GetString() == $"node-{exit.Id}")
+            .GetProperty("settings").GetProperty("vnext")[0];
+        Assert.Equal("127.0.0.1", destination.GetProperty("address").GetString());
+        Assert.Equal(31343, destination.GetProperty("port").GetInt32());
+        Assert.Equal(publicAddress, (await fixture.Db.Nodes.FindAsync(exit.Id))!.Address);
+        Assert.Empty(await fixture.Settings.GetCascadeEndpoints(exit.Id));
+    }
+
+    [Fact]
     public async Task Cascade_xhttp_enables_caddy_without_enabling_user_protocol()
     {
         await using var fixture = await ServiceFixture.CreateAsync();
