@@ -218,6 +218,35 @@ public sealed class XrayConfigBuilderTests
     }
 
     [Fact]
+    public void Sticky_strategy_shards_users_with_mutual_failover()
+    {
+        var main = Node(1, "Entry, RuExit");
+        var firstExit = Node(2, "Exit");
+        var secondExit = Node(3, "Exit");
+        var users = Enumerable.Range(1, 4)
+            .Select(i => new UserSpec { Id = i, VlessUuid = Guid.Parse($"00000000-0000-0000-0000-00000000000{i}"), IsEnabled = true, AllowReality = true })
+            .ToArray();
+        var rules = new[] { new RuleSpec { Order = 1, Kind = "Geosite", Value = "google", Target = "role:Exit", IsEnabled = true } };
+        var config = JsonNode.Parse(XrayConfigBuilder.Build(main, [main, firstExit, secondExit], users, rules, "sticky"))!.AsObject();
+
+        var balancers = config["routing"]!["balancers"]!.AsArray();
+        Assert.Equal(2, balancers.Count);
+        Assert.Equal("balancer-exit-prefer-2", (string?)balancers[0]!["tag"]);
+        Assert.Equal(["node-2"], balancers[0]!["selector"]!.AsArray().Select(item => (string?)item).ToArray());
+        Assert.Equal("node-3", (string?)balancers[0]!["fallbackTag"]);
+        Assert.Equal("balancer-exit-prefer-3", (string?)balancers[1]!["tag"]);
+        Assert.Equal(["node-3"], balancers[1]!["selector"]!.AsArray().Select(item => (string?)item).ToArray());
+        Assert.Equal("node-2", (string?)balancers[1]!["fallbackTag"]);
+
+        var routingRules = RoutingRules(config);
+        var googlePrefer2 = routingRules.Single(r => (string?)r!["balancerTag"] == "balancer-exit-prefer-2" && r["domain"]?[0]?.GetValue<string>() == "geosite:google")!;
+        var googlePrefer3 = routingRules.Single(r => (string?)r!["balancerTag"] == "balancer-exit-prefer-3" && r["domain"]?[0]?.GetValue<string>() == "geosite:google")!;
+        Assert.Equal(["u2", "u4"], googlePrefer2["user"]!.AsArray().Select(item => (string?)item).ToArray());
+        Assert.Equal(["u1", "u3"], googlePrefer3["user"]!.AsArray().Select(item => (string?)item).ToArray());
+        Assert.Equal(["node-2", "node-3"], config["burstObservatory"]!["subjectSelector"]!.AsArray().Select(item => (string?)item).ToArray());
+    }
+
+    [Fact]
     public void Dead_cascade_sockets_are_bounded_without_changing_direct_traffic()
     {
         var main = Node(1, "Entry, RuExit");

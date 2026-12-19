@@ -91,7 +91,7 @@ public sealed class SettingsService(AppDbContext db)
     public async Task<string> GetExitBalanceStrategy()
     {
         var value = await Get("ExitBalanceStrategy");
-        return value is "leastLoad" or "leastPing" or "roundRobin" ? value : "leastLoad";
+        return value is "leastLoad" or "leastPing" or "roundRobin" or "sticky" ? value : "leastLoad";
     }
 
     public async Task<int> GetSubscriptionUpdateHours()
@@ -162,7 +162,7 @@ public sealed class SettingsService(AppDbContext db)
     public Task SetDocsDomain(string? value) => Set("DocsDomain", value);
 
     public Task SetExitBalanceStrategy(string value) =>
-        Set("ExitBalanceStrategy", value is "leastLoad" or "leastPing" or "roundRobin" ? value : "leastLoad");
+        Set("ExitBalanceStrategy", value is "leastLoad" or "leastPing" or "roundRobin" or "sticky" ? value : "leastLoad");
 
     public Task SetTelegramBotToken(string? value) => Set("TelegramBotToken", value);
 

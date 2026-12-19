@@ -316,14 +316,32 @@ public static class XrayConfigBuilder
             });
         }
 
+        var stickyGroups = BuildStickyExitGroups(exitBalanceStrategy, rolePools, activeUsers);
         var balancers = rolePools
             .Where(pair => pair.Value.Count > 1)
-            .Select(pair => new
+            .SelectMany(pair =>
             {
-                tag = BalancerTag(pair.Key),
-                selector = pair.Value.Select(node => $"node-{node.Id}").ToArray(),
-                fallbackTag = "block",
-                strategy = BalanceStrategy(exitBalanceStrategy)
+                if (stickyGroups.Length > 0 && string.Equals(pair.Key, "Exit", StringComparison.OrdinalIgnoreCase))
+                {
+                    return stickyGroups.Select(group => new
+                    {
+                        tag = group.Tag,
+                        selector = new[] { $"node-{group.Primary.Id}" },
+                        fallbackTag = $"node-{group.Fallback.Id}",
+                        strategy = (object)new { type = "leastPing" }
+                    });
+                }
+
+                return
+                [
+                    new
+                    {
+                        tag = BalancerTag(pair.Key),
+                        selector = pair.Value.Select(node => $"node-{node.Id}").ToArray(),
+                        fallbackTag = "block",
+                        strategy = BalanceStrategy(exitBalanceStrategy)
+                    }
+                ];
             })
             .ToArray();
 
@@ -361,7 +379,8 @@ public static class XrayConfigBuilder
 
         routingRules.AddRange(CompactExactDomains(nonBlockRules
             .OrderBy(rule => rule.Order)
-            .Select(rule => ToRoutingRule(rule, ResolveRouteTarget(rule.Target, self, enabledNodes, rolePools)))));
+            .Select(rule => ToRoutingRule(rule, ResolveRouteTarget(rule.Target, self, enabledNodes, rolePools))))
+            .SelectMany(rule => ExpandStickyExitRule(rule, stickyGroups)));
         var whitelistExit = WhitelistExitTarget(self, enabledNodes);
         if (whitelistExit.StartsWith("node-", StringComparison.Ordinal))
         {
@@ -369,12 +388,12 @@ public static class XrayConfigBuilder
         }
         else if (useExitPoolByDefault)
         {
-            routingRules.Add(ToDefaultExitRule(ResolveRouteTarget("role:Exit", self, enabledNodes, rolePools)));
+            routingRules.AddRange(ExpandStickyExitRule(ToDefaultExitRule(ResolveRouteTarget("role:Exit", self, enabledNodes, rolePools)), stickyGroups));
         }
         else if (self.HasRole("Entry") && !self.HasRole("WhitelistEntry"))
         {
             // Для Entry-нод без RuExit тоже отправляем оставшийся клиентский трафик в Exit-пул.
-            routingRules.Add(ToDefaultExitRule(ResolveRouteTarget("role:Exit", self, enabledNodes, rolePools)));
+            routingRules.AddRange(ExpandStickyExitRule(ToDefaultExitRule(ResolveRouteTarget("role:Exit", self, enabledNodes, rolePools)), stickyGroups));
         }
 
         var routing = new Dictionary<string, object>
@@ -640,6 +659,56 @@ public static class XrayConfigBuilder
         return field;
     }
 
+    private static StickyExitGroup[] BuildStickyExitGroups(
+        string strategy,
+        IReadOnlyDictionary<string, List<NodeSpec>> rolePools,
+        IReadOnlyList<UserSpec> activeUsers)
+    {
+        if (!string.Equals(strategy, "sticky", StringComparison.OrdinalIgnoreCase) ||
+            !rolePools.TryGetValue("Exit", out var exitPool) ||
+            exitPool.Count < 2)
+        {
+            return [];
+        }
+
+        var enabledUsers = activeUsers.Where(user => user.IsEnabled).OrderBy(user => user.Id).ToArray();
+        if (enabledUsers.Length == 0)
+        {
+            return [];
+        }
+
+        var groups = new List<StickyExitGroup>(exitPool.Count);
+        for (var i = 0; i < exitPool.Count; i++)
+        {
+            var primary = exitPool[i];
+            var fallback = exitPool[(i + 1) % exitPool.Count];
+            var users = enabledUsers
+                .Where(user => Math.Abs(user.Id) % exitPool.Count == i)
+                .Select(user => $"u{user.Id}")
+                .ToArray();
+            if (users.Length > 0)
+            {
+                groups.Add(new StickyExitGroup($"balancer-exit-prefer-{primary.Id}", primary, fallback, users));
+            }
+        }
+
+        return groups.ToArray();
+    }
+
+    private static IEnumerable<RoutingObject> ExpandStickyExitRule(RoutingObject rule, StickyExitGroup[] stickyGroups)
+    {
+        if (stickyGroups.Length == 0 || !string.Equals(rule.balancerTag, "balancer-exit", StringComparison.Ordinal))
+        {
+            yield return rule;
+            yield break;
+        }
+
+        foreach (var group in stickyGroups)
+        {
+            yield return rule with { balancerTag = group.Tag, user = group.Users };
+        }
+    }
+
     private static RoutingObject ToDefaultExitRule(RouteDestination destination) => new()
     {
         type = "field",
@@ -648,12 +717,16 @@ public static class XrayConfigBuilder
         balancerTag = destination.BalancerTag
     };
 
+    private sealed record StickyExitGroup(string Tag, NodeSpec Primary, NodeSpec Fallback, string[] Users);
+
     private sealed record RoutingObject
     {
         public string type { get; init; } = "field";
         public string? outboundTag { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? balancerTag { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string[]? user { get; init; }
         public string[]? domain { get; set; }
         public string[]? ip { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
