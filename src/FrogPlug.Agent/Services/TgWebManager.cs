@@ -57,8 +57,9 @@ proxy_for -5 91.108.56.176:8888;
 
     public async Task<TgWebResult> ApplyAsync(TgWebApplyRequest request, CancellationToken cancellationToken)
     {
-        if (!request.Enabled)
+        if (!request.Enabled || request.Users is {Length:0})
         {
+            TelegramFiles.RevokeAll("web");
             await services.StopAsync("tgweb", cancellationToken);
             await services.StopAsync("mtproxy", cancellationToken);
             return new TgWebResult(true);
@@ -66,35 +67,49 @@ proxy_for -5 91.108.56.176:8888;
 
         try
         {
-            var secret = TgWebLinks.NormalizeSecret(request.Secret);
+            var personal = request.Users != null;
+            if(!personal && Directory.Exists(TelegramFiles.Root+"/web"))
+                return new TgWebResult(false,"Список пользователей WEB обязателен");
+            if(personal && IsDockerMode())
+                return new TgWebResult(false,"Для личных Telegram-прокси требуется обновлённая systemd-нода");
+            var accounts=request.Users ?? [new TelegramAccount("default",request.Secret,0)];
+            var updated=personal && await TelegramFiles.Prepare("web",accounts,cancellationToken);
             var config = JsonSerializer.Serialize(new
             {
                 public_hostname = request.Hostname,
                 listen = "127.0.0.1:8080",
                 admin_listen = "127.0.0.1:8081",
                 public_dir = "/var/lib/frogplug/site",
-                profiles_file = ProfilesPath
+                profiles_file = ProfilesPath,
+                limits = new { max_profiles = 128 }
             }) + "\n";
             var profiles = JsonSerializer.Serialize(new
             {
-                profiles = new[]
-                {
-                    new
+                profiles = accounts.Select(account => new
                     {
-                        name = "default",
-                        secret,
+                        name = account.Name,
+                        secret = TgWebLinks.NormalizeSecret(account.Secret),
                         backend = $"127.0.0.1:{request.BackendPort}",
                         carrier_mode = "https"
-                    }
-                }
+                    })
             }) + "\n";
             var mtProxyScript = MtProxyConfigBuilder.BuildStartScript(
                 request.Secret,
                 IsDockerMode() ? "frogplug" : "xray");
+            var unit=BuildUnit();
+            if(personal)
+            {
+                unit=unit.Replace("[Service]","[Service]\nEnvironment=FP_TELEGRAM=/etc/fp-telegram/web\nUMask=0077")
+                    .Replace("[Unit]","[Unit]\nConditionPathExists=/etc/fp-telegram/web/users.json")
+                    .Replace("/usr/local/bin/tproxy-server","/usr/local/bin/fp-tgweb");
+                mtProxyScript=mtProxyScript.Replace("/usr/local/bin/mtproto-proxy","/usr/local/bin/fp-mtproxy")
+                    .Replace("-S "+TgWebLinks.NormalizeSecret(request.Secret),"-S @accounts");
+                updated |= !await FileContent.EqualsNormalizedAsync(files,UnitPath,unit,cancellationToken);
+            }
             files.CreateDirectory(DirectoryPath);
             files.CreateDirectory(MtProxyDirectoryPath);
             var bootstrapMissing = !files.FileExists(MtProxySecretPath) || !files.FileExists(MtProxyConfigPath);
-            var changed = !await FileContent.EqualsNormalizedAsync(files, ConfigPath, config, cancellationToken) ||
+            var changed = updated || !await FileContent.EqualsNormalizedAsync(files, ConfigPath, config, cancellationToken) ||
                 !await FileContent.EqualsNormalizedAsync(files, ProfilesPath, profiles, cancellationToken) ||
                 !await FileContent.EqualsNormalizedAsync(files, MtProxyStartPath, mtProxyScript, cancellationToken) ||
                 bootstrapMissing;
@@ -120,8 +135,9 @@ proxy_for -5 91.108.56.176:8888;
                     cancellationToken);
                 if (!IsDockerMode())
                 {
-                    await files.WriteTextAsync(UnitPath, BuildUnit(), cancellationToken);
-                    await files.WriteTextAsync(MtProxyUnitPath, BuildMtProxyUnit(), cancellationToken);
+                    await files.WriteTextAsync(UnitPath, unit, cancellationToken);
+                    await files.WriteTextAsync(MtProxyUnitPath, personal ? BuildMtProxyUnit()
+                        .Replace("[Unit]","[Unit]\nConditionPathExists=/etc/fp-telegram/web/backend.keys") : BuildMtProxyUnit(), cancellationToken);
                     await services.ReloadManagerAsync(cancellationToken);
                 }
             }

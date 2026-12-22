@@ -11,8 +11,9 @@ public sealed class NodeMonitor(
     AppDbContext db,
     IAgentClient agent,
     TimeProvider time,
-    ITelegramNotifier? notifier = null)
+    ITelegramNotifier? notifier = null, SyncQueue? syncQueue = null)
 {
+    bool exceeded;
     public async Task CollectOnce(CancellationToken cancellationToken = default)
     {
         var nodes = await db.Nodes.Where(item => item.IsEnabled)
@@ -24,6 +25,8 @@ public sealed class NodeMonitor(
 
         await NotifyUserTransitions(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+        if (exceeded) syncQueue?.RequestAll();
+        exceeded=false;
     }
 
     private async Task CollectNode(Node node, CancellationToken cancellationToken)
@@ -84,7 +87,34 @@ public sealed class NodeMonitor(
             db.TrafficHourly.Add(hourly);
         }
 
-        foreach (var pair in stats.Users)
+        // Telegram counters are cumulative. Save checkpoints in the same transaction as usage.
+        var updates = new Dictionary<string,TrafficStat>(stats.Users);
+        if (stats.Telegram is {} totals)
+        {
+            foreach (var (name, value) in totals)
+            {
+                if (!TryGetUserId(name,out var id) || (name!=$"u{id}-mt" && name!=$"u{id}-web") ||
+                    value.Up<0 || value.Down<0) continue;
+                var key = $"TelegramTraffic:{node.Id}:{name}";
+                var row = await db.Settings.FindAsync(key);
+                var old = row?.Value?.Split(',') ?? [];
+                long up=0, down=0, seen=0;
+                if (old.Length==3)
+                {
+                    long.TryParse(old[0],out up);
+                    long.TryParse(old[1],out down);
+                    long.TryParse(old[2],out seen);
+                }
+                var diff=new TrafficStat(value.Up>=up ? value.Up-up : value.Up,
+                    value.Down>=down ? value.Down-down : value.Down);
+                if (diff.Up==0 && diff.Down==0 && up==value.Up && down==value.Down) continue;
+                if (row==null) db.Settings.Add(row=new Setting {Key=key});
+                if (diff.Up>0 || diff.Down>0) seen=UtcNow.Ticks;
+                row.Value=$"{value.Up},{value.Down},{seen}";
+                updates[name]=diff;
+            }
+        }
+        foreach (var pair in updates)
         {
             if (!TryGetUserId(pair.Key, out var userId))
             {
@@ -107,8 +137,10 @@ public sealed class NodeMonitor(
                 db.UserTrafficDaily.Add(userDaily);
             }
 
+            var wasActive=user.IsActiveAt(UtcNow);
             user.UsedUploadBytes += pair.Value.Up;
             user.UsedDownloadBytes += pair.Value.Down;
+            if (wasActive && !user.IsActiveAt(UtcNow)) exceeded=true;
             if (pair.Value.Up > 0 || pair.Value.Down > 0)
             {
                 user.LastActivityAt = UtcNow;

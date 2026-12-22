@@ -33,9 +33,15 @@ public sealed record CaddyApplyRequest(
     bool TgWebEnabled = false,
     string? DocsHost = null);
 
-public sealed record HaproxyApplyRequest(bool MtprotoEnabled, string? MtprotoHost);
+public sealed record HaproxyApplyRequest(bool MtprotoEnabled, string? MtprotoHost, string? TgWebHost = null);
 
 public sealed record SiteApplyRequest(string Template, string? Title, Guid NodeId);
+
+public sealed record NodeResources(long Time, double? Cpu, long Total, long Used, string? Nic,
+    double? RxMbps, double? TxMbps, long? Traffic, long Coverage)
+{
+    public double? Ram => Total>0 && Used>=0 && Used<=Total ? Used*100d/Total : null;
+}
 
 public sealed record AgentStatus(
     string Version,
@@ -78,6 +84,8 @@ public sealed record OpenFluxApplyRequest(
 
 public sealed record OpenFluxRemoveRequest(string Channel);
 
+public sealed record TelegramAccount(string Name, string Secret, long Until);
+
 public sealed record MtprotoApplyRequest(
     bool Enabled,
     string? Secret,
@@ -85,13 +93,15 @@ public sealed record MtprotoApplyRequest(
     int FrontingPort,
     string Version,
     string? Sha256,
-    string? FrontingHost = null);
+    string? FrontingHost = null,
+    TelegramAccount[]? Users = null);
 
 public sealed record TgWebApplyRequest(
     bool Enabled,
     string Hostname,
     string Secret,
-    int BackendPort = NodePorts.TelegramWebMtproxy);
+    int BackendPort = NodePorts.TelegramWebMtproxy,
+    TelegramAccount[]? Users = null);
 
 public sealed record HysteriaApplyRequest(
     bool Enabled,
@@ -103,7 +113,7 @@ public sealed record HysteriaApplyRequest(
 
 public sealed record HysteriaApplyResult(bool Success, string? Error = null, string? PinSha256 = null);
 
-public sealed record TrafficStats(Dictionary<string, TrafficStat> Users);
+public sealed record TrafficStats(Dictionary<string, TrafficStat> Users, Dictionary<string,TrafficStat>? Telegram = null);
 
 public sealed record TrafficStat(long Up, long Down);
 

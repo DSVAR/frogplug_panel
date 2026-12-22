@@ -1,0 +1,22 @@
+[Unit]
+After=network-online.target fp-quic.service fp-ws.service frogplug-shadow@%i.service
+Wants=fp-quic.service fp-ws.service frogplug-shadow@%i.service
+StartLimitIntervalSec=0
+[Service]
+User=frogplug-cascade
+Type=notify
+WatchdogSec=30
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+MemoryMax=192M
+LimitCORE=0
+UMask=0027
+BindPaths=/var/lib/docker/volumes/docker_panel-data/_data/channels:/run/fp-live-%i
+ReadWritePaths=/run/fp-live-%i
+ExecStart=/opt/fp-transports/live/FrogPlug.Cascade --live %i
+[Install]
+WantedBy=multi-user.target

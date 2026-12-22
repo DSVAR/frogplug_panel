@@ -1,0 +1,47 @@
+@page "/monitoring"
+@rendermode InteractiveServer
+@using FrogPlug.Core
+@inject FrogPlug.Server.Services.NodeService Nodes
+@inject FrogPlug.Server.Services.AgentTunnelRegistry Tunnels
+
+<PageTitle>Мониторинг</PageTitle>
+<PageHeader Title="Мониторинг" Subtitle="Ресурсы серверов · замеры каждые 10 секунд">
+    <Actions><a class="btn" href="nodes">К нодам</a></Actions>
+</PageHeader>
+<div class="node-monitors">
+    @foreach (var node in items)
+    {
+        <LiveResources NodeId="node.Id" Context="s" @key="node.Id">
+            <section class="card node-monitor">
+                <div class="card-h">
+                    <h2><CountryBadge Country="@node.Country" /> @node.Name</h2>
+                    <a class="small-button" href="nodes/@node.Id">Состояние</a>
+                </div>
+                <div class="muted">@node.Address · @(s is null ? Tunnels.IsConnected(node.Id) ? "Ожидание данных" : "Нет связи" : $"Замер {DateTimeOffset.FromUnixTimeSeconds(s.Time):HH:mm:ss} UTC")</div>
+                <div class="metric"><span>CPU</span><ResourceBar Value="@(s?.Cpu)" /></div>
+                <div class="metric"><span>Память<small>@Format.Memory(s)</small></span><ResourceBar Value="@(s?.Ram)" /></div>
+                <div class="net-rates">
+                    <div><small>↓ Приём</small><strong>@Format.Speed(s?.RxMbps)</strong></div>
+                    <div><small>↑ Передача</small><strong>@Format.Speed(s?.TxMbps)</strong></div>
+                </div>
+                <div class="traffic-total">
+                    <span>Трафик @(s?.Traffic is null ? "за 24 ч" : Format.Coverage(s.Coverage))<small>@s?.Nic</small></span>
+                    <strong>@(s?.Traffic is long bytes ? Format.Bytes(bytes) : "—")</strong>
+                </div>
+            </section>
+        </LiveResources>
+    }
+</div>
+@if (items.Count == 0)
+{
+    <p class="muted">Нет нод для мониторинга.</p>
+}
+else
+{
+    <p class="muted">Трафик включает приём и передачу всей ноды за последние сутки. Если данных меньше, на карточке указан фактический период.</p>
+}
+
+@code {
+    private List<Node> items = [];
+    protected override async Task OnInitializedAsync() => items = await Nodes.List();
+}

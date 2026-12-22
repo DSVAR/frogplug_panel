@@ -195,6 +195,24 @@ public sealed class SettingsService(AppDbContext db)
         await Set("SubscriptionUpdateHours", value.ToString());
     }
 
+    public Task<string?> TelegramGeneration(int id) => Get(TelegramAccess.Key(id));
+
+    public async Task<Dictionary<string,(long Up,long Down,DateTime? Seen)>> TelegramTraffic()
+    {
+        var data=new Dictionary<string,(long Up,long Down,DateTime? Seen)>();
+        var rows=await db.Settings.AsNoTracking().Where(s=>s.Key.StartsWith("TelegramTraffic:")).ToListAsync();
+        foreach (var row in rows)
+        {
+            var name=row.Key.Split(':').Last();
+            if(row.Value?.Split(',') is not [var a,var b,var c] ||
+                !long.TryParse(a,out var up) || !long.TryParse(b,out var down) || !long.TryParse(c,out var ticks)
+                || ticks<0 || ticks>DateTime.MaxValue.Ticks) continue;
+            var old=data.GetValueOrDefault(name);
+            data[name]=(up+old.Up,down+old.Down,ticks>(old.Seen?.Ticks ?? 0) ? new DateTime(ticks,DateTimeKind.Utc) : old.Seen);
+        }
+        return data;
+    }
+
     private Task<string?> Get(string key)
     {
         return db.Settings.Where(item => item.Key == key).Select(item => item.Value).FirstOrDefaultAsync();

@@ -1,0 +1,18 @@
+.node-monitors {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 16px;
+}
+.node-monitor { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.node-monitor .muted { margin-bottom: 20px; font-size: 13px; }
+.metric, .net-rates, .traffic-total {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+    border-top: 1px solid var(--line);
+    padding: 16px 0;
+}
+.node-monitor small { display: block; color: var(--muted); font-size: 12px; margin: 4px 0; }
+.net-rates strong, .traffic-total strong { font-size: clamp(16px, 1.15vw, 21px); }
+.traffic-total { padding-bottom: 0; }

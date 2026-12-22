@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="../../src/FrogPlug.Cascade/SystemMetrics.cs" Link="Cascade/SystemMetrics.cs" />
+    <Compile Include="../../src/FrogPlug.Cascade/Comparison.cs" Link="Cascade/Comparison.cs" />
   </ItemGroup>
 
   <ItemGroup>

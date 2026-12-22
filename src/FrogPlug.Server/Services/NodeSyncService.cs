@@ -50,8 +50,11 @@ public sealed class NodeSyncService(
 
             // Сначала прокси и сервисы, затем конфигурация Xray.
             stage = "haproxy";
-            await agent.ApplyHaproxy(node, new HaproxyApplyRequest(node.MtprotoEnabled, node.MtprotoRouteHost), cancellationToken);
-            if (node.MaskMode == MaskMode.OwnDomain)
+            var webHost = node.MaskMode == MaskMode.ForeignSite && WebEnabled(node) ? node.Domain!.Trim() : null;
+            if (webHost != null && string.Equals(webHost, node.RealitySni?.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Для Telegram WEB нужен отдельный домен, отличный от Reality SNI");
+            await agent.ApplyHaproxy(node, new HaproxyApplyRequest(node.MtprotoEnabled, node.MtprotoRouteHost, webHost), cancellationToken);
+            if (node.MaskMode == MaskMode.OwnDomain || webHost != null)
             {
                 stage = "caddy";
                 var docsHost = settings is null ? null : await settings.GetDocsDomain();
@@ -252,7 +255,8 @@ public sealed class NodeSyncService(
                 NodePorts.CaddyTls,
                 version,
                 sha256,
-                node.MaskMode == MaskMode.OwnDomain ? "127.0.0.1" : node.MtprotoRouteHost);
+                // Caddy listens on loopback with PROXY protocol, including ForeignSite exits.
+                "127.0.0.1", await TelegramAccess.Accounts(db,node,false,UtcNow,cancellationToken));
             await agent.ApplyMtproto(node, request, cancellationToken);
             return;
         }
@@ -267,14 +271,17 @@ public sealed class NodeSyncService(
         await agent.ApplyMtproto(node, disabled, cancellationToken);
     }
 
+    private static bool WebEnabled(Node node) => node.TgWebEnabled &&
+        !string.IsNullOrWhiteSpace(node.Domain) && !string.IsNullOrWhiteSpace(node.MtprotoSecret);
+
     private async Task ApplyTgWeb(Node node, CancellationToken cancellationToken)
     {
-        var enabled = node.MaskMode == MaskMode.OwnDomain && node.TgWebEnabled &&
-            !string.IsNullOrWhiteSpace(node.Domain) && !string.IsNullOrWhiteSpace(node.MtprotoSecret);
+        var enabled = WebEnabled(node);
         await agent.ApplyTgWeb(node, new TgWebApplyRequest(
             enabled,
             node.Domain ?? string.Empty,
-            node.MtprotoSecret ?? string.Empty), cancellationToken);
+            node.MtprotoSecret ?? string.Empty,
+            Users: enabled ? await TelegramAccess.Accounts(db,node,true,UtcNow,cancellationToken) : null), cancellationToken);
     }
 
     private static NodeSpec ToSpec(Node node)

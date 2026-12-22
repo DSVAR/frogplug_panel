@@ -1,0 +1,29 @@
+[Unit]
+Description=FrogPlug 72h transport comparison (isolated)
+After=fp-links18.service
+Requires=fp-links18.service
+
+[Service]
+User=frogplug-cascade
+Type=simple
+ExecStart=/opt/frogplug-links18/trial/FrogPlug.Cascade --transport-trial
+RuntimeDirectory=fp-link-public fp-link-choices
+BindReadOnlyPaths=/var/lib/docker/volumes/docker_panel-data/_data/transport-trial:/run/fp-link-choices
+StateDirectory=frogplug-links18
+StateDirectoryMode=0700
+BindPaths=/var/lib/docker/volumes/docker_panel-data/_data/channels:/run/fp-link-public
+ReadWritePaths=/run/fp-link-public
+LimitCORE=0
+MemoryMax=128M
+TasksMax=80
+CPUWeight=40
+RuntimeMaxSec=73h
+TimeoutStopSec=15
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Restart=on-failure
+RestartSec=20

@@ -9,6 +9,8 @@ public sealed class AgentTunnelRegistry
 {
     private readonly ConcurrentDictionary<int, AgentTunnelConnection> connections = new();
 
+    public IEnumerable<int> ConnectedNodes => connections.Keys.Where(IsConnected);
+
     public bool IsConnected(int nodeId)
     {
         return connections.TryGetValue(nodeId, out var connection) && connection.IsAlive;

@@ -183,7 +183,11 @@ async def serve(node, listen, base, size, reserve=None, sni=None):
 
     # Refuse occupied backend ports; never adopt somebody else's listener.
     for port in range(base,base+size):
-        with socket.socket() as test:test.bind(('127.0.0.1',port))
+        with socket.socket() as test:
+            # Match OpenSSH after a restart with sockets still in TIME_WAIT.
+            test.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+            test.bind(('127.0.0.1',port))
+            test.listen(1)
     routes=channels.copy()
     if reserve:
         if reserve==listen or reserve in range(base,base+size):raise ValueError('overlapping reserve')

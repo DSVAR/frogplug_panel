@@ -1,0 +1,23 @@
+[Unit]
+Description=FrogPlug dashboard counters for the selected exits
+After=network.target docker.service frogplug-channel-metrics.service
+Conflicts=frogplug-channel-metrics.service
+
+[Service]
+User=frogplug-cascade
+RuntimeDirectory=frogplug-channel-metrics
+BindPaths=/var/lib/docker/volumes/docker_panel-data/_data/channels:/run/frogplug-channel-metrics
+ExecStart=/opt/frogplug-publisher18/FrogPlug.Cascade --publish both
+Restart=on-failure
+RestartSec=10
+UMask=0027
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths=/run/frogplug-channel-metrics
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

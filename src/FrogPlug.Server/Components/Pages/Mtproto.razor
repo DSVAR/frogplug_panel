@@ -71,7 +71,7 @@
                             @onclick="(() => AskRegenerate(node))">Новый секрет</button>
                         @if (node.MtprotoEnabled && node.MtprotoSecret is not null && node.Domain is not null)
                         {
-                            <button class="small-button" type="button" @onclick="(() => OpenLinks(node))">Ссылки</button>
+                            <a class="small-button" href="users">Персональные ссылки</a>
                         }
                     </td>
                 </tr>
@@ -83,23 +83,12 @@
     Text="Новый секрет потребует обновить прокси у всех пользователей. Продолжить?"
     OnCancel="CloseConfirm"
     OnConfirm="Regenerate" />
-<Modal Title="Ссылки MTProto" Visible="LinksVisible" OnClose="CloseLinks">
-    <Body>
-        <CopyField Value="@TgLink" />
-        <div class="personal-qr">@((MarkupString)QrSvg.Generate(TgLink))</div>
-        <CopyField Value="@HttpsLink" />
-        <div class="personal-qr">@((MarkupString)QrSvg.Generate(HttpsLink))</div>
-    </Body>
-</Modal>
 
 @code {
     private List<Node> Items = [];
     private HashSet<int> VisibleSecrets = [];
     private Node? ConfirmNode;
     private bool ConfirmVisible;
-    private bool LinksVisible;
-    private string TgLink = string.Empty;
-    private string HttpsLink = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -170,16 +159,4 @@
         ConfirmNode = null;
     }
 
-    private void OpenLinks(Node node)
-    {
-        var host = node.MtprotoRouteHost ?? node.Address;
-        TgLink = MtprotoLinks.Tg(host, NodePorts.Public, node.MtprotoSecret!);
-        HttpsLink = MtprotoLinks.Https(host, NodePorts.Public, node.MtprotoSecret!);
-        LinksVisible = true;
-    }
-
-    private void CloseLinks()
-    {
-        LinksVisible = false;
-    }
 }

@@ -15,6 +15,13 @@ public sealed class SharedComponentParameterTests
             path => Regex.Matches(File.ReadAllText(path), @"\[Parameter[^\]]*\]\s*public\s+[^\s]+\s+(\w+)")
                 .Select(match => match.Groups[1].Value)
                 .ToHashSet(StringComparer.Ordinal));
+        // Razor generates Context for components with a templated ChildContent.
+        foreach (var (name, known) in parameters)
+        {
+            if (known.Contains("ChildContent") && Regex.IsMatch(File.ReadAllText(Path.Combine(shared, name + ".razor")),
+                @"\[Parameter[^\]]*\]\s*public\s+RenderFragment<[^>]+>\??\s+ChildContent\b"))
+                known.Add("Context");
+        }
         var attribute = new Regex(@"\s(@?[\w:-]+)\s*=", RegexOptions.Singleline);
         var offenders = new List<string>();
         foreach (var path in Directory.EnumerateFiles(server, "*.razor", SearchOption.AllDirectories)

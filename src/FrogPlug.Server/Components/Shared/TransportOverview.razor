@@ -1,0 +1,179 @@
+@using FrogPlug.Server.Services
+@using FrogPlug.Transports
+@using System.Text.Json
+@inject AuthenticationStateProvider Auth
+@inject IServiceScopeFactory Scopes
+@inject ToastService Toast
+
+@if (live.Count > 0)
+{
+    <section class="card trial">
+        <div class="card-h"><h2>Рабочий каскад</h2><small>Новые подключения · QUIC → SSH → WS/TLS</small></div>
+        <div class="routes">
+            @foreach (var (node, state) in live)
+            {
+                <div>
+                    <strong>@(node==3?"ND":"DE")</strong>
+                    @if (state is { Rows.Length:3 } && Now-state.Time is >= -5 and < 30)
+                    {
+                        <span> · @(state.Rows.All(x=>x.Ms==null) ? "Нет успешных проверок" : state.Selected)</span>
+                        @foreach (var r in state.Rows)
+                        {
+                            <div class="line"><span>@r.Name · @(r.Ms is double ms ? $"{ms:F0} мс" : "Нет ответа")</span><span>Активных соединений · @r.Active</span></div>
+                        }
+                    }
+                    else { <span> · Нет свежих данных</span> }
+                </div>
+            }
+        </div>
+        <small>Время проверки TLS через каждый канал. Открытые соединения остаются на своём канале.</small>
+    </section>
+}
+@if (snapshot is {} view)
+{
+    var finished = view.Time-view.Start >= 72*3600-60;
+    var stale = Now-view.Time > 150;
+    <section class="card trial">
+        <div class="card-h">
+            <h2>Сравнение транспортов</h2>
+            <small>@(finished ? "Завершено" : stale ? "Нет свежих данных" : "Тест · 72 часа") · @Stamp(view.Time) МСК</small>
+        </div>
+        <p>Выбор ниже влияет только на новые тестовые соединения. Сравнение с @Stamp(view.Start) МСК.</p>
+        <div class="routes">
+            @foreach (int n in new[] {3,4})
+            {
+                var current = view.Rows.FirstOrDefault(x=>x.Node==n && x.Active);
+                <div>
+                    <div class="line"><strong>@(n==3?"ND":"DE")</strong>
+                        @if (current != null)
+                        {
+                            <span>@(finished || stale ? "Последний выбор" : current.Until > Now ? $"До {Stamp(current.Until)}" : "Автовыбор") · @current.Name</span>
+                        }
+                    </div>
+                    <div class="scroll">
+                        <table>
+                            <thead><tr><th>Транспорт</th><th>Ошибки / всего</th><th>p50</th><th>p95</th><th> &gt;500 мс</th></tr></thead>
+                            <tbody>
+                                @foreach (var r in view.Rows.Where(r=>r.Node==n))
+                                {
+                                    <tr>
+                                        <td>@(r.Name=="Auto"?"С выбором":r.Name)</td><td class="@(r.Failed>0?"warn":"")">@r.Failed / @r.Total</td>
+                                        <td>@Ms(r.P50)</td><td>@Ms(r.P95)</td><td>@r.Over500</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (!stale || finished)
+                    {
+                        <small>@Result(view.Rows.Where(x=>x.Node==n && x.Name!="Auto").ToArray(),finished)</small>
+                    }
+                    @if (!finished && !stale)
+                    {
+                        <div class="choices" aria-label="Режим стенда">
+                            @for (int i=-1;i<3;i++)
+                            {
+                                int key = i;
+                                <button type="button" class="btn btn-ghost" disabled="@busy" @onclick="()=>Apply(n,key,view.Start)">@Modes[key+1]</button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        <small>HTTPS до Google и Cloudflare. Время в мс для успешных ответов. Строка «С выбором» проверяет переключатель. Ручной выбор на 15 минут применяется на следующей проверке, если транспорт исправен.</small>
+        @if (view.Rows.FirstOrDefault(x=>x.Node==0) is {} main)
+        {
+            <small>С MAIN напрямую · p50 @Ms(main.P50) · p95 @Ms(main.P95) · ошибок @main.Failed / @main.Total</small>
+        }
+    </section>
+}
+
+@code {
+    sealed record Row(int Node,string Name,int Total,int Failed,int P50,int P95,int Over500,bool Active,long Until);
+    sealed record Report(long Start,long Time,Row[] Rows);
+    static readonly string[] Modes = ["Авто","SSH","WS/TLS","QUIC"];
+    static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    static string Stamp(long t)=>DateTimeOffset.FromUnixTimeSeconds(t).ToOffset(TimeSpan.FromHours(3)).ToString("dd.MM HH:mm");
+    static string Ms(int v)=>v<=0?"—":v.ToString();
+    static string Result(Row[] rows,bool finished)
+    {
+        if (rows.Length!=3 || rows.Any(x=>x.Total<60)) return "Для сравнения нужно по 60 запросов на каждый транспорт.";
+        if (rows.All(x=>x.Total==x.Failed)) return "Нет успешных ответов.";
+        // Failed and slow responses are disjoint. Give each missed 500 ms deadline equal weight.
+        var sorted=rows.OrderBy(x=>(x.Failed+x.Over500)/(double)x.Total)
+            .ThenBy(x=>x.Failed).ThenBy(x=>x.P95).ToArray();
+        var a=sorted[0];
+        var b=sorted[1];
+        if (a.Failed+a.Over500==b.Failed+b.Over500 && a.Failed==b.Failed && b.P95-a.P95<20)
+            return "По числу сбоев и задержек явного лидера нет.";
+        var prefix=finished?"Итог замеров":"Предварительно";
+        return $"{prefix} · {a.Name} — за 500 мс уложились {a.Total-a.Failed-a.Over500} из {a.Total} запросов. При равенстве учитываем ошибки и p95.";
+    }
+    record Link(string Name, double? Ms, int Active);
+    record Live(long Time,string Selected,Link[] Rows);
+    Dictionary<int,Live?> live=new();
+    Report? snapshot;
+    bool busy;
+    [Parameter] public long Tick { get; set; }
+    protected override async Task OnParametersSetAsync()
+    {
+        using var scope=Scopes.CreateScope();
+        var endpoints=await scope.ServiceProvider.GetRequiredService<SettingsService>().GetCascadeEndpoints(1);
+        var next=new Dictionary<int,Live?>();
+        foreach (var n in new[]{3,4})
+        {
+            if (!endpoints.TryGetValue(n,out var ep) || ep.ToString()!=$"127.0.0.1:{32443+n*100}") continue;
+            next[n]=null;
+            try
+            {
+                var file=new FileInfo($"/data/channels/live-{n}.json");
+                if(file.Exists && file.Length<=4096)
+                {
+                    var state=JsonSerializer.Deserialize<Live>(await File.ReadAllTextAsync(file.FullName));
+                    if(state is { Rows.Length:3 } && state.Rows.All(x=>x!=null)) next[n]=state;
+                }
+            }
+            catch(Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        }
+        live=next;
+        try
+        {
+            var f=new FileInfo("/data/channels/transports.json");
+            if (!f.Exists || f.Length>16384) { snapshot=null; return; }
+            var view=JsonSerializer.Deserialize<Report>(await File.ReadAllTextAsync(f.FullName));
+            if (view is { Rows.Length:9 } && view.Start>0 && view.Start<=view.Time && view.Time<=Now+5 &&
+                view.Rows.All(r=>r!=null && r.Until>=0 && r.Until<=Now+905)) snapshot=view;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+    }
+    async Task Apply(int n,int kind,long start)
+    {
+        if (busy) return;
+        busy=true;
+        try
+        {
+            var user=(await Auth.GetAuthenticationStateAsync()).User;
+            var login=user.Identity?.Name;
+            var cmd=new TrialCommand(1,n,kind,start,Now);
+            if (user.Identity?.IsAuthenticated!=true || string.IsNullOrEmpty(login) || snapshot==null ||
+                snapshot.Start!=start || Now-snapshot.Time>150 || !cmd.Valid(n,start,Now)) throw new InvalidOperationException();
+            await using var scope=Scopes.CreateAsyncScope();
+            var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            if (!await db.Admins.AsNoTracking().AnyAsync(a=>a.Login==login && a.IsActive)) throw new UnauthorizedAccessException();
+            var file=$"/data/transport-trial/{n}.json";
+            var tmp=file+"."+Guid.NewGuid().ToString("N");
+            try
+            {
+                await File.WriteAllTextAsync(tmp,JsonSerializer.Serialize(cmd));
+                if (OperatingSystem.IsLinux()) File.SetUnixFileMode(tmp,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.GroupRead|UnixFileMode.OtherRead);
+                await scope.ServiceProvider.GetRequiredService<AuditService>().Write("TransportTrial.Request",$"node={n} mode={Modes[kind+1]}",login);
+                File.Move(tmp,file,true);
+            }
+            finally { File.Delete(tmp); }
+            Toast.Success("Выбор для стенда сохранён. Проверка выполняется раз в минуту.");
+        }
+        catch(Exception) { Toast.Error("Не удалось сохранить выбор для стенда. Обновите страницу и проверьте доступ."); }
+        finally { busy=false; }
+    }
+}

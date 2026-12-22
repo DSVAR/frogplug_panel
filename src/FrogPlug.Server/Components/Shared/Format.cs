@@ -2,6 +2,26 @@ namespace FrogPlug.Server.Components.Shared;
 
 public static class Format
 {
+    public static string Percent(double? value) => value switch
+    {
+        null => "—", > 0 and < 0.1 => "<0,1%", _ => $"{value:0.0}%"
+    };
+
+    public static string Speed(double? mbps) => mbps switch
+    {
+        null => "—", > 0 and < 0.001 => "<1 Кбит/с",
+        < 1 => $"{mbps * 1000:0} Кбит/с", _ => $"{mbps:0.##} Мбит/с"
+    };
+
+    public static string Memory(FrogPlug.Core.NodeResources? s) =>
+        s?.Ram is null ? "—" : $"{Bytes(s.Used)} из {Bytes(s.Total)}";
+
+    public static string Coverage(long seconds) => seconds switch
+    {
+        < 60 => $"за {seconds} с", < 3600 => $"за {seconds / 60} мин",
+        < 86400 => $"за {seconds / 3600} ч {seconds / 60 % 60} мин", _ => "за 24 ч"
+    };
+
     public static string Bytes(long value)
     {
         if (value < 1024)

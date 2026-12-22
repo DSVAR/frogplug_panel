@@ -20,6 +20,7 @@
 <div class="page-heading">
     <h1>Ноды</h1>
     <div class="action-buttons">
+        <a class="secondary-button" href="monitoring"><Icon Name="chart" /> Мониторинг</a>
         <button class="secondary-button" type="button" @onclick="UpdateGeoAll" disabled="@UpdatingGeoAll">
             @(UpdatingGeoAll ? "Обновление geo…" : "Обновить geo на всех нодах")
         </button>
@@ -34,10 +35,6 @@
                 <th>Нода</th>
                 <th>Роли</th>
                 <th>Протоколы</th>
-                <th>Трафик за 24 ч</th>
-                <th>Онлайн</th>
-                <th>Xray</th>
-                <th>CPU</th>
                 <th>Статус</th>
                 <th>Действия</th>
             </tr>
@@ -52,6 +49,7 @@
                             @node.Name
                         </a>
                         <small>@node.Address</small>
+                        <small title="@node.XrayVersion">@(node.XrayVersion is { } version ? string.Join(" ", version.Split(' ').Take(2)) : "Xray —")</small>
                     </td>
                     <td>
                         <div class="chips">
@@ -77,10 +75,6 @@
                             }
                         </div>
                     </td>
-                    <td>@Format.Bytes(Traffic24Hours(node))</td>
-                    <td>@(node.IsOnline ? "Да" : "Нет")</td>
-                    <td>@(node.XrayVersion ?? "—")</td>
-                    <td><Meter Value="@(node.IsOnline ? (int)node.CpuPercent : 0)" Label="Загрузка CPU" /></td>
                     <td><span class="status-badge @StateClass(node)" title="@LastSeenTitle(node)">@StateLabel(node)</span></td>
                     <td>
                         <div class="action-buttons">
@@ -389,13 +383,13 @@
             <section class="node-form-section">
                 <div class="section-heading">
                     <h3>Telegram Web</h3>
-                    <Toggle Value="@Form.TgWebEnabled" ValueChanged="@(value => Form.TgWebEnabled = value)" Disabled="@(Form.MaskMode == MaskMode.ForeignSite)">
+                    <Toggle Value="@Form.TgWebEnabled" ValueChanged="@(value => Form.TgWebEnabled = value)" Disabled="@string.IsNullOrWhiteSpace(Form.Domain)">
                         Включён
                     </Toggle>
                 </div>
                 <p class="muted">
-                    WEB-прокси Telegram доступен только в режиме «Свой домен» и работает
-                    лишь в экспериментальных сборках Telegram Desktop, в обычных приложениях Telegram — нет.
+                    Для WEB-прокси нужен домен ноды и клиент Telegram с поддержкой WEB.
+                    В режиме «Чужой сайт» домен ноды должен отличаться от Reality SNI.
                 </p>
             </section>
             @if (ProtocolAvailability.Hysteria2)
@@ -484,7 +478,6 @@
 @code {
     private readonly CancellationTokenSource refreshCancellation = new();
     private List<Node> Items = [];
-    private Dictionary<int, long> Traffic24HoursByNode = [];
     private bool EditVisible;
     private bool XrayUpdateVisible;
     private bool ConfigVisible;
@@ -523,13 +516,7 @@
         // изменения фонового опроса нод, а таймер не должен пересекаться с действиями пользователя.
         using var scope = ScopeFactory.CreateScope();
         var service = scope.ServiceProvider.GetRequiredService<NodeService>();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Items = await service.List();
-        var today = DateTime.UtcNow.Date;
-        Traffic24HoursByNode = await db.NodeTrafficDaily
-            .Where(item => item.Date >= today.AddDays(-1))
-            .GroupBy(item => item.NodeId)
-            .ToDictionaryAsync(group => group.Key, group => group.Sum(item => item.UpBytes + item.DownBytes));
     }
 
     private async Task RefreshLoop()
@@ -954,10 +941,6 @@
         return node.IsOnline ? $"{value:0.##} %" : "вЂ”";
     }
 
-    private long Traffic24Hours(Node node)
-    {
-        return Traffic24HoursByNode.GetValueOrDefault(node.Id);
-    }
 
     private static IEnumerable<(string Label, string Class)> RoleBadges(NodeRole role)
     {

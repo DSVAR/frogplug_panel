@@ -24,6 +24,7 @@ public static class AuditActions
     public const string ClientToggle = "client.toggle";
     public const string ClientToken = "client.token";
     public const string ClientUuid = "client.uuid";
+    public const string TelegramRotate = "client.telegram.rotate";
     public const string ClientTrafficReset = "client.traffic.reset";
     public const string ClientExpiry = "client.expiry";
     public const string NodeCreate = "node.create";
@@ -69,6 +70,7 @@ public static class AuditLabels
         [AuditActions.ClientToggle] = "Изменён статус пользователя",
         [AuditActions.ClientToken] = "Перевыпущен токен пользователя",
         [AuditActions.ClientUuid] = "Перевыпущен UUID пользователя",
+        [AuditActions.TelegramRotate] = "Перевыпущены ключи Telegram",
         [AuditActions.ClientTrafficReset] = "Сброшен трафик пользователя",
         [AuditActions.ClientExpiry] = "Продлён срок пользователя",
         [AuditActions.NodeCreate] = "Создана нода",
@@ -106,6 +108,7 @@ public static class AuditLabels
         [AuditActions.ClientToggle] = AuditTone.Info,
         [AuditActions.ClientToken] = AuditTone.Warning,
         [AuditActions.ClientUuid] = AuditTone.Warning,
+        [AuditActions.TelegramRotate] = AuditTone.Warning,
         [AuditActions.ClientTrafficReset] = AuditTone.Warning,
         [AuditActions.ClientExpiry] = AuditTone.Info,
         [AuditActions.NodeCreate] = AuditTone.Success,
@@ -324,6 +327,18 @@ public sealed class ClientUserService(AppDbContext db, TimeProvider time, AuditS
         var user = await Require(id);
         user.SubscriptionToken = SecureTokens.RandomBase64Url(32);
         await audit.Write(AuditActions.ClientToken, user.Name);
+        await db.SaveChangesAsync();
+        syncQueue?.RequestAll();
+    }
+
+    public async Task RegenerateTelegram(int id)
+    {
+        var user = await Require(id);
+        var key = TelegramAccess.Key(id);
+        var row = await db.Settings.FindAsync(key);
+        if (row == null) db.Settings.Add(row = new Setting { Key=key });
+        row.Value = SecureTokens.RandomBase64Url(32);
+        await audit.Write(AuditActions.TelegramRotate, user.Name);
         await db.SaveChangesAsync();
         syncQueue?.RequestAll();
     }

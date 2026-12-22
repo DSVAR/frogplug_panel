@@ -60,7 +60,7 @@ public sealed class DashboardService(AppDbContext db, TimeProvider time)
     private static IReadOnlyList<NodeCpuData> GetCpu(IEnumerable<Node> nodes)
     {
         return nodes.OrderByDescending(item => item.CpuPercent)
-            .Select(item => new NodeCpuData(item.Name, item.CpuPercent, item.IsOnline))
+            .Select(item => new NodeCpuData(item.Name, item.CpuPercent, item.IsOnline, item.Id))
             .ToArray();
     }
 
@@ -92,5 +92,5 @@ public sealed record TrafficDashboardData(long UpBytes, long DownBytes, IReadOnl
 public sealed record TrafficHourPoint(DateTime Hour, long UpBytes, long DownBytes);
 public sealed record ExpiringDashboardData(int Total, IReadOnlyList<ExpiringUser> Items);
 public sealed record ExpiringUser(string Name, string? Note, DateTime ExpiresAt);
-public sealed record NodeCpuData(string Name, double CpuPercent, bool IsOnline);
+public sealed record NodeCpuData(string Name, double CpuPercent, bool IsOnline, int Id = 0);
 public sealed record AuditDashboardItem(DateTime At, string Label, string Actor);

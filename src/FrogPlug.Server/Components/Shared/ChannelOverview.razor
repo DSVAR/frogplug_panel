@@ -1,0 +1,90 @@
+@using FrogPlug.Server.Services
+@inject ChannelMonitor Monitor
+@implements IDisposable
+
+@if (Monitor.Latest is { } current)
+{
+    var stale = DateTimeOffset.UtcNow.ToUnixTimeSeconds()-current.Time > 40;
+    var view = Monitor.Read(hours);
+    <section class="card channels">
+        <div class="card-h">
+            <h2>SSH-каналы · @current.Rows.Count(x => x.State != "down") / @current.Rows.Length</h2>
+            <span class="legend">@Clock(current.Time) МСК · обновление каждые 10 с</span>
+        </div>
+        @if (stale) { <p class="chip chip-danger">Нет свежих данных. Показан последний снимок.</p> }
+        <div class="tools">
+            <select aria-label="Выход" @bind="node">
+                <option value="0">Оба выхода</option><option value="3">ND</option><option value="4">DE</option>
+            </select>
+            <select aria-label="Период" @bind="hours">
+                @foreach (var h in new[] {1,6,24,48}) { <option value="@h">@h ч</option> }
+            </select>
+            <span class="legend">@(Monitor.TelegramReady ? Monitor.LastDelivery == false ? "Telegram · ошибка доставки" : "Telegram настроен" : "Telegram не настроен · Настройки → Уведомления")</span>
+        </div>
+        @foreach (var group in current.Rows.Where(x=>node==0 || node==x.Node).GroupBy(x=>x.Node))
+        {
+            var id=group.Key;
+            var rows=group.ToArray();
+            var series=view.Item1.Select(s => (s.Time, Values:s.Rows.Where(x=>x.Node==id).ToArray())).ToArray();
+            <div class="heading"><b>@(id==3?"ND":"DE")</b> · @(stale?"Нет данных":ChannelMonitor.NodeStatus(rows)) · @rows.Sum(x=>x.Active) соединений · @rows.Sum(x=>x.Speed).ToString("F2") Мбит/с</div>
+            <div class="tiles">
+                @foreach (var row in rows)
+                {
+                    <div class="tile @(stale?"":row.State!="ok"?"warn":row.Reserve?"reserve":"normal")">
+                        <b>@(row.Reserve?"Резерв":"Канал "+(Array.IndexOf(rows,row)+1))</b>
+                        <small>@(stale?"Нет данных":ChannelMonitor.Status(row))</small>
+                        <span>@row.Rtt.ToString("F0") мс · @row.Active соед.</span>
+                        <span>@row.Speed.ToString("F2") Мбит/с</span>
+                        <small>Повторы @row.Retry.ToString("F2")%</small>
+                    </div>
+                }
+            </div>
+            @if (series.Length > 0)
+            {
+                <div class="plots">
+                    @foreach (var metric in Metrics)
+                    {
+                        var values=series.Select(x=>metric.Value(x.Values)).ToArray();
+                        var max=Math.Max(0.01,values.Max());
+                        var step=Math.Max(1,(values.Length+99)/100);
+                        <div>
+                            <small>@metric.Label · @(metric.Sum?"всего":"пик") @((metric.Sum?values.Sum():values.Max()).ToString("0.##"))</small>
+                            <div class="bars">
+                            @for(int i=0;i<values.Length;i+=step)
+                            {
+                                var chunk=values.Skip(i).Take(step);
+                                var value=metric.Sum?chunk.Sum():chunk.Max();
+                                <i title="@(Clock(series[i].Time)+" · "+value.ToString("0.##"))" style="@Height(value,max)"></i>
+                            }
+                            </div>
+                            <small>@Clock(series[0].Time) — @Clock(series[^1].Time)</small>
+                        </div>
+                    }
+                </div>
+            }
+        }
+        <small>Графики по минутным снимкам. Повторы TCP на MAIN — косвенный показатель потерь. Скорость включает оба направления. Переключения считаются при появлении соединений на резерве.</small>
+        @foreach (var ev in view.Item2) { <div class="list-row">@Clock(ev.Time) · @ev.Message</div> }
+    </section>
+}
+else { <section class="card channels">SSH-каналы · ожидаем данные с MAIN</section> }
+<TransportOverview Tick="@(DateTimeOffset.UtcNow.ToUnixTimeSeconds()/10)" />
+@code {
+    int node, hours=6;
+    readonly CancellationTokenSource stop=new();
+    static string Clock(long time)=>DateTimeOffset.FromUnixTimeSeconds(time).ToOffset(TimeSpan.FromHours(3)).ToString("dd.MM HH:mm");
+    static string Height(double value,double max)=>FormattableString.Invariant($"height:{Math.Min(100,value*100/max):F2}%");
+    static readonly (string Label,Func<ChannelRow[],double> Value,bool Sum)[] Metrics=[
+        ("RTT, мс",r=>r.Max(x=>x.Rtt),false),
+        ("Повторы TCP, %",r=>r.Max(x=>x.Retry),false),
+        ("Скорость, Мбит/с",r=>r.Sum(x=>x.Speed),false),
+        ("Переходы на резерв",r=>r.Sum(x=>x.Switch),true)];
+    protected override void OnAfterRender(bool firstRender) { if(firstRender) _=Tick(stop.Token); }
+    async Task Tick(CancellationToken token)
+    {
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try { while(await timer.WaitForNextTickAsync(token)) await InvokeAsync(StateHasChanged); }
+        catch(OperationCanceledException) { }
+    }
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

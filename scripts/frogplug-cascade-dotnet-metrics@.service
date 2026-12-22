@@ -1,0 +1,32 @@
+[Unit]
+Description=FrogPlug extended TCP statistics for %i
+After=network.target
+StartLimitBurst=3
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+ExecStart=/opt/frogplug-metrics18/FrogPlug.Cascade --metrics %i
+Restart=on-failure
+RestartSec=10
+DynamicUser=yes
+LogsDirectory=frogplug-cascade-dotnet
+LogsDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+MemoryMax=112M
+CPUQuota=15%
+Nice=10
+LimitCORE=0
+[Install]
+WantedBy=multi-user.target

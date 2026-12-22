@@ -83,9 +83,7 @@ public sealed class NodeService(AppDbContext db, TimeProvider time, AuditService
                 ? "/" + SecureTokens.RandomHex(6)
                 : input.XhttpPath.Trim(),
             XhttpEnabled = input.XhttpEnabled,
-            TgWebEnabled = input.MaskMode == MaskMode.OwnDomain &&
-                input.TgWebEnabled &&
-                !string.IsNullOrWhiteSpace(input.Domain),
+            TgWebEnabled = input.TgWebEnabled && !string.IsNullOrWhiteSpace(input.Domain),
             HysteriaEnabled = input.HysteriaEnabled,
             HysteriaPort = input.HysteriaPort,
             XhttpPort = NodePorts.Xhttp,
@@ -135,9 +133,7 @@ public sealed class NodeService(AppDbContext db, TimeProvider time, AuditService
         {
             node.XhttpPath = input.XhttpPath.Trim();
         }
-        node.TgWebEnabled = input.MaskMode == MaskMode.OwnDomain &&
-            input.TgWebEnabled &&
-            !string.IsNullOrWhiteSpace(input.Domain);
+        node.TgWebEnabled = input.TgWebEnabled && !string.IsNullOrWhiteSpace(input.Domain);
         node.HysteriaEnabled = input.HysteriaEnabled;
         node.HysteriaPort = input.HysteriaPort;
         node.XhttpPort = NodePorts.Xhttp;
@@ -303,6 +299,10 @@ public sealed class NodeService(AppDbContext db, TimeProvider time, AuditService
 
     private static void Validate(NodeInput input)
     {
+        if (input.TgWebEnabled && (!IsHostname(input.Domain) ||
+            (input.MaskMode == MaskMode.ForeignSite &&
+                string.Equals(NormalizeHost(input.Domain), NormalizeHost(input.RealitySni), StringComparison.OrdinalIgnoreCase))))
+            throw new ValidationException("Проверьте домен Telegram WEB и его отличие от внешнего Reality SNI");
         if (string.IsNullOrWhiteSpace(input.Name))
         {
             throw new ValidationException("Имя ноды обязательно");

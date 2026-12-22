@@ -2,6 +2,12 @@ using FrogPlug.Agent;
 using FrogPlug.Agent.Endpoints;
 using FrogPlug.Agent.Services;
 
+if (args is ["--cascade-replay"])
+{
+    Environment.ExitCode = FrogPlug.Agent.Cascade.CascadeReplay.Run(Console.In, Console.Out);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var configPath = Environment.GetEnvironmentVariable("FROGPLUG_AGENT_CONFIG") ?? "/etc/frogplug-agent/agent.json";
 builder.Configuration.AddJsonFile(configPath, optional: true, reloadOnChange: false);
@@ -35,6 +41,8 @@ builder.Services.AddSingleton<MtgManager>();
 builder.Services.AddSingleton<TgWebManager>();
 builder.Services.AddSingleton<HysteriaManager>();
 builder.Services.AddSingleton<SystemInfo>();
+builder.Services.AddSingleton<ResourceSampler>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ResourceSampler>());
 builder.Services.AddSingleton<ISniNetwork, SniNetwork>();
 builder.Services.AddSingleton<SniScanner>();
 var options = builder.Configuration.Get<AgentOptions>() ?? new AgentOptions();

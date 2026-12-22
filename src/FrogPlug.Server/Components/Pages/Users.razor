@@ -87,6 +87,10 @@
                             {
                                 <span class="chip p-mtp">MTProto</span>
                             }
+                            @if (user.AllowTgWeb)
+                            {
+                                <span class="chip p-mtp">Telegram WEB</span>
+                            }
                         </div>
                     </td>
                     <td>
@@ -96,6 +100,16 @@
                     <td class="traffic-cell">
                         <span>@Format.Bytes(UsedTraffic(user)) / @TrafficLimit(user)</span>
                         <Meter Value="@TrafficPercent(user)" Label="Использовано трафика" />
+                        @foreach(var kind in new[]{"mt","web"})
+                        {
+                            @if (TelegramUsage.TryGetValue($"u{user.Id}-{kind}",out var usage))
+                            {
+                                <small title="По всем нодам с момента включения учёта Telegram">
+                                    @(kind=="mt"?"MTProto":"WEB") ↑ @Format.Bytes(usage.Up) ↓ @Format.Bytes(usage.Down)
+                                    · @(Format.IsOnline(usage.Seen,DateTime.UtcNow) ? "онлайн" : Format.LastSeen(usage.Seen,DateTime.UtcNow))
+                                </small>
+                            }
+                        }
                     </td>
                     <td>
                         <div class="user-activity">
@@ -164,6 +178,10 @@
         <button type="button" role="menuitem" @onclick="(() => Reset(menuUser))">Сбросить трафик</button>
         <button type="button" role="menuitem" @onclick="(() => RegenerateToken(menuUser))">Перевыпустить ссылку</button>
         <button type="button" role="menuitem" @onclick="(() => RegenerateUuid(menuUser))">Перевыпустить UUID</button>
+        @if (menuUser.AllowMtproto || menuUser.AllowTgWeb)
+        {
+            <button type="button" role="menuitem" @onclick="(() => RegenerateTelegram(menuUser))">Перевыпустить ключи Telegram</button>
+        }
         <button class="danger" type="button" role="menuitem" @onclick="(() => AskDelete(menuUser))">Удалить</button>
     </div>
 }
@@ -259,6 +277,7 @@
     public string? QueryStatus { get; set; }
 
     private List<ClientUser> AllItems = [];
+    private Dictionary<string,(long Up,long Down,DateTime? Seen)> TelegramUsage=new();
     private string Search { get; set; } = string.Empty;
     private string StatusFilter { get; set; } = string.Empty;
     private int Page { get; set; } = 1;
@@ -329,6 +348,7 @@
         try
         {
             AllItems = await Service.List();
+            TelegramUsage = await Settings.TelegramTraffic();
         }
         finally
         {
@@ -555,6 +575,14 @@
     {
         await Service.RegenerateToken(user.Id);
         MenuUserId = null;
+        await Load();
+    }
+
+    private async Task RegenerateTelegram(ClientUser user)
+    {
+        MenuUserId = null;
+        if (!await Js.InvokeAsync<bool>("confirm", $"Отозвать старые ссылки Telegram у {user.Name}? Потребуется добавить новые прокси из личного кабинета.")) return;
+        await Service.RegenerateTelegram(user.Id);
         await Load();
     }
 

@@ -13,18 +13,28 @@
 @if (Node is not null)
 {
     <PageHeader Title="@Node.Name" Subtitle="@Node.Address">
-        <Actions><a class="btn" href="nodes">← Ноды</a><button class="btn btn-primary" @onclick="Apply">Применить конфиг</button></Actions>
+        <Actions><a class="btn" href="nodes">← Ноды</a><a class="btn" href="monitoring">Мониторинг</a><button class="btn btn-primary" @onclick="Apply">Применить конфиг</button></Actions>
     </PageHeader>
-    <div class="stat-grid">
-        <StatCard Label="Состояние" Value="@(Tunnels.IsConnected(Node.Id) ? "Подключена" : "Не подключена")" Hint="@LastSeen" />
-        <StatCard Label="CPU" Value="@($"{Node.CpuPercent:0}%")" Hint="@($"Xray: {Node.XrayVersion ?? "—"}")" />
-        <StatCard Label="Память" Value="@($"{Node.MemoryUsedPercent:0}%")" Hint="@($"Последнее применение: {Applied}")" />
-    </div>
-    <div class="dashboard-grid">
+    <div class="node-details">
         <section class="card">
             <div class="card-h"><h2>Ключи Reality</h2></div>
             <CopyField Label="Публичный ключ" Value="@Node.RealityPublicKey" />
             <p class="muted">Приватный ключ не отображается.</p>
+        </section>
+        <section class="card">
+            <div class="card-h"><h2>Агент</h2></div>
+            <p>@(Tunnels.IsConnected(Node.Id) ? "Подключена" : "Нет связи") · @LastSeen</p>
+            <p class="muted">Последнее применение · @Applied</p>
+            <small class="muted">@(Node.XrayVersion ?? "Версия Xray неизвестна")</small>
+        </section>
+        <section class="card chart-card">
+            <div class="card-h"><h2>Трафик пользователей за 7 дней</h2></div>
+            <svg class="traffic-chart" viewBox="0 0 700 180" role="img" aria-label="Трафик ноды за 7 дней">
+                @foreach (var item in Traffic.Select((value, index) => new { value, index }))
+                {
+                    <rect x="@(item.index * 90 + 20)" y="@(160 - Height(item.value))" width="42" height="@Height(item.value)" class="traffic-up" />
+                }
+            </svg>
         </section>
         <section class="card log-card">
             <div class="card-h"><h2>Журналы ноды</h2><button class="btn" @onclick="LoadLogs">Обновить</button></div>
@@ -36,22 +46,9 @@
             else if (Logs is not null)
             {
                 <p class="muted">Использовано: @FormatBytes(Logs.UsedBytes) / @FormatBytes(Logs.LimitBytes)</p>
-                <h3>Xray</h3><pre class="node-log">@Logs.Xray</pre>
-                <h3>Caddy</h3><pre class="node-log">@Logs.Caddy</pre>
+                <h3>Xray</h3><pre class="node-log" tabindex="0">@Logs.Xray</pre>
+                <h3>Caddy</h3><pre class="node-log" tabindex="0">@Logs.Caddy</pre>
             }
-        </section>
-        <section class="card">
-            <div class="card-h"><h2>Агент</h2></div>
-            <p class="muted">Агент подключается к панели по исходящему защищённому каналу.</p>
-        </section>
-        <section class="card chart-card">
-            <div class="card-h"><h2>Трафик за 7 дней</h2></div>
-            <svg class="traffic-chart" viewBox="0 0 700 180" role="img" aria-label="Трафик ноды за 7 дней">
-                @foreach (var item in Traffic.Select((value, index) => new { value, index }))
-                {
-                    <rect x="@(item.index * 90 + 20)" y="@(160 - Height(item.value))" width="42" height="@Height(item.value)" class="traffic-up" />
-                }
-            </svg>
         </section>
     </div>
 }
@@ -73,6 +70,8 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        Logs = null;
+        LogError = null;
         Node = await Nodes.Get(Id);
         Traffic = await Db.NodeTrafficDaily.Where(item => item.NodeId == Id)
             .OrderByDescending(item => item.Date).Take(7).OrderBy(item => item.Date).ToListAsync();

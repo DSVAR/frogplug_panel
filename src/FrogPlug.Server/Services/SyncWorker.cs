@@ -1,3 +1,6 @@
+using FrogPlug.Server.Data;
+using Microsoft.EntityFrameworkCore;
+
 namespace FrogPlug.Server.Services;
 
 /// <summary>
@@ -7,6 +10,7 @@ namespace FrogPlug.Server.Services;
 public sealed class SyncWorker(
     SyncQueue queue,
     IServiceScopeFactory scopeFactory,
+    AgentTunnelRegistry tunnels,
     TimeProvider time,
     ILogger<SyncWorker> logger) : BackgroundService
 {
@@ -14,12 +18,32 @@ public sealed class SyncWorker(
     private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan FullSyncInterval = TimeSpan.FromMinutes(30);
 
+    // Only the startup pass waits. An offline exit must not delay regular changes.
+    public static async Task WaitForAgents(int[] enabled, Func<int,bool> connected,
+        TimeProvider clock, CancellationToken token)
+    {
+        for (int i=0; i<30 && !enabled.All(connected); i++)
+            await Task.Delay(TimeSpan.FromSeconds(3),clock,token);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Agents reconnect asynchronously after a panel restart. Applying before
         // their tunnels are registered produces a false "node is not connected"
         // error and leaves otherwise healthy nodes marked with an apply failure.
         await Task.Delay(StartupDelay, time, stoppingToken);
+        try
+        {
+            int[] enabled;
+            using (var scope = scopeFactory.CreateScope())
+                enabled = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Nodes
+                    .AsNoTracking().Where(n=>n.IsEnabled).Select(n=>n.Id).ToArrayAsync(stoppingToken);
+            await WaitForAgents(enabled,tunnels.IsConnected,time,stoppingToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Не удалось проверить подключение агентов при старте: {Kind}",ex.GetType().Name);
+        }
         await Sync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {

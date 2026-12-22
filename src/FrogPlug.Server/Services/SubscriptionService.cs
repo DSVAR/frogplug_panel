@@ -9,6 +9,16 @@ namespace FrogPlug.Server.Services;
 
 public sealed class SubscriptionService(AppDbContext db, SettingsService settings)
 {
+    public const string LinksFormat = "links";
+
+    public static string? SelectJsonFormat(string requested, string userAgent) => requested switch
+    {
+        LinksFormat => null,
+        "singbox" or "xray" => requested,
+        _ when userAgent.Contains("Hiddify", StringComparison.OrdinalIgnoreCase) => "singbox",
+        _ => null
+    };
+
     public async Task<string?> GetHappRoutingLink()
     {
         if (!await settings.GetHappRoutingEnabled())

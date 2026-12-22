@@ -8,6 +8,32 @@ namespace FrogPlug.Tests;
 public sealed class NodeMonitorTests
 {
     [Fact]
+    public async Task Telegram_counters_are_per_user_and_not_counted_twice()
+    {
+        await using var f=await ServiceFixture.CreateAsync();
+        var a=AddUser(f,"one");
+        var b=AddUser(f,"two");
+        var n=AddNode(f,"exit");
+        await f.Db.SaveChangesAsync();
+        var agent=new FakeAgentClient();
+        var totals=new Dictionary<string,TrafficStat>{{"u1-mt",new(10,20)},{"u1-web",new(5,7)},{"u2-web",new(22,33)}};
+        agent.Stats[n.Name]=new TrafficStats(new(),totals);
+        var monitor=new NodeMonitor(f.Db,agent,f.Clock);
+        await monitor.CollectOnce();
+        await monitor.CollectOnce();
+        Assert.Equal(15,a.UsedUploadBytes);
+        Assert.Equal(27,a.UsedDownloadBytes);
+        Assert.Equal(22,b.UsedUploadBytes);
+        Assert.NotNull(a.LastActivityAt);
+        totals["u1-web"]=new(8,10);
+        await monitor.CollectOnce();
+        Assert.Equal(18,a.UsedUploadBytes);
+        Assert.Equal(30,a.UsedDownloadBytes);
+        Assert.Equal(33,b.UsedDownloadBytes);
+        Assert.Equal(8,(await f.Settings.TelegramTraffic())["u1-web"].Up);
+    }
+
+    [Fact]
     public async Task Collect_updates_user_traffic_and_activity()
     {
         await using var fixture = await ServiceFixture.CreateAsync();

@@ -18,7 +18,7 @@ public sealed class HaproxyManager(
         HaproxyApplyRequest request,
         CancellationToken cancellationToken)
     {
-        var content = HaproxyConfigBuilder.Build(request.MtprotoEnabled, request.MtprotoHost);
+        var content = HaproxyConfigBuilder.Build(request.MtprotoEnabled, request.MtprotoHost, request.TgWebHost);
         if (await FileContent.EqualsNormalizedAsync(files, ConfigPath, content, cancellationToken))
         {
             return (true, string.Empty);

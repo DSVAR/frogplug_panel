@@ -1,0 +1,22 @@
+.node-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 16px;
+    overflow-wrap: anywhere;
+}
+.node-details .log-card { grid-column: 1 / -1; min-width: 0; }
+.log-card .card-h { flex-wrap: wrap; gap: 8px; }
+.node-log {
+    box-sizing: border-box;
+    max-width: 100%;
+    max-height: min(45vh, 480px);
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 14px;
+    margin: 0;
+    background: rgba(0,0,0,.26);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font: 13px/1.6 ui-monospace, Consolas, monospace;
+}

@@ -1,0 +1,37 @@
+[Unit]
+Description=FrogPlug managed SSH exit %i
+Wants=frogplug-cascade-%i.service
+After=network-online.target frogplug-cascade-%i.service
+StartLimitIntervalSec=180
+StartLimitBurst=3
+
+[Service]
+Type=notify
+User=frogplug-cascade
+RuntimeDirectory=frogplug-shadow-%i
+RuntimeDirectoryMode=0750
+ExecStart=/opt/frogplug-shadow18/FrogPlug.Cascade --shadow %i
+NotifyAccess=main
+WatchdogSec=75
+WatchdogSignal=SIGKILL
+TimeoutStartSec=45
+TimeoutStopSec=35
+KillMode=mixed
+Restart=on-failure
+RestartSec=8
+MemoryMax=168M
+MemoryHigh=128M
+CPUWeight=100
+TasksMax=96
+LimitNOFILE=8192
+LimitCORE=0
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+Environment=DOTNET_GCHeapHardLimit=4000000
+
+[Install]
+WantedBy=multi-user.target

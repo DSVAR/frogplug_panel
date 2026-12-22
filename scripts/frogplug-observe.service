@@ -1,0 +1,21 @@
+[Unit]
+Description=FrogPlug parallel validation statistics
+After=frogplug-shadow@3.service frogplug-shadow@4.service
+StartLimitBurst=3
+StartLimitIntervalSec=180
+
+[Service]
+User=frogplug-cascade
+StateDirectory=frogplug-observe
+StateDirectoryMode=0750
+ExecStart=/opt/frogplug-observe18/FrogPlug.Cascade --observe
+RuntimeMaxSec=25h
+Restart=no
+MemoryMax=128M
+CPUWeight=25
+UMask=0027
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

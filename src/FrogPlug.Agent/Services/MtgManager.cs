@@ -32,12 +32,17 @@ public sealed class MtgManager(
 
     public async Task<MtgResult> ApplyAsync(MtprotoApplyRequest request, CancellationToken cancellationToken)
     {
-        if (!request.Enabled)
+        if (!request.Enabled || request.Users is {Length:0})
         {
+            TelegramFiles.RevokeAll("mt");
             await services.StopAsync("mtg", cancellationToken);
             return new MtgResult(true);
         }
 
+        if (request.Users==null && Directory.Exists(TelegramFiles.Root+"/mt"))
+            return new MtgResult(false,"Список пользователей MTProto обязателен");
+        if (IsDockerMode() && request.Users!=null)
+            return new MtgResult(false,"Для личных Telegram-прокси требуется обновлённая systemd-нода");
         if (IsDockerMode())
         {
             return await ApplyDockerAsync(request, cancellationToken);
@@ -62,6 +67,14 @@ public sealed class MtgManager(
                 request.FrontingPort,
                 request.FrontingHost);
             var unchanged = await FileContent.EqualsNormalizedAsync(files, ConfigPath, content, cancellationToken);
+            var unit=BuildUnit(options.Value.MtgBinary);
+            if(request.Users is {} users)
+            {
+                var changed = await TelegramFiles.Prepare("mt",users,cancellationToken);
+                unit=BuildUnit("/usr/local/bin/fp-mtg").Replace("[Unit]","[Unit]\nConditionPathExists=/etc/fp-telegram/mt/users.json")
+                    .Replace("[Service]","[Service]\nEnvironment=FP_TELEGRAM=/etc/fp-telegram/mt\nUMask=0077");
+                unchanged &= !changed && await FileContent.EqualsNormalizedAsync(files,UnitPath,unit,cancellationToken);
+            }
             if (!files.FileExists(options.Value.MtgBinary))
             {
                 await InstallAsync(request, cancellationToken);
@@ -74,11 +87,13 @@ public sealed class MtgManager(
             }
             if (string.Equals(options.Value.ServiceMode, "systemd", StringComparison.OrdinalIgnoreCase))
             {
-                await files.WriteTextAsync(UnitPath, BuildUnit(options.Value.MtgBinary), cancellationToken);
+                await files.WriteTextAsync(UnitPath, unit, cancellationToken);
                 await services.ReloadManagerAsync(cancellationToken);
             }
 
-            var result = await services.StartAsync("mtg", cancellationToken);
+            var result = unchanged
+                ? await services.StartAsync("mtg", cancellationToken)
+                : await services.RestartAsync("mtg", cancellationToken);
             if (result.ExitCode != 0)
             {
                 return new MtgResult(false, "Не удалось запустить mtg");

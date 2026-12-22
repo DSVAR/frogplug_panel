@@ -2,16 +2,17 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true' and '$(RuntimeFrameworkVersion)' == ''">10.0.16</RuntimeFrameworkVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <Version>1.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../FrogPlug.Cascade/TrialCommand.cs" Link="Services/TrialCommand.cs" />
     <ProjectReference Include="..\FrogPlug.Core\FrogPlug.Core.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
-    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
   </ItemGroup>
 
 </Project>

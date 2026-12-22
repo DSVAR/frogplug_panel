@@ -30,7 +30,8 @@ public static class XrayEndpoints
 
     private static async Task<IResult> GetStatsAsync(bool? reset, XrayManager manager, CancellationToken token)
     {
-        return Results.Ok(await manager.GetStatsAsync(reset == true, token));
+        var stats = await manager.GetStatsAsync(reset == true, token);
+        return Results.Ok(stats with {Telegram=await TelegramFiles.Read(token)});
     }
 
     private static async Task<IResult> RestartAsync(

@@ -1,0 +1,13 @@
+<div style="min-width:88px;font-variant-numeric:tabular-nums">
+    <strong>@Format.Percent(Value)</strong>
+    @if (Value is double v)
+    {
+        <div style="height:5px;margin-top:5px;background:#ffffff16;border-radius:4px;overflow:hidden">
+            <div style="height:100%;width:@(v.ToString(System.Globalization.CultureInfo.InvariantCulture))%;background:@(v >= 90 ? "#f27068" : v >= 75 ? "#eabd68" : "#71cbbc")"></div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public double? Value { get; set; }
+}

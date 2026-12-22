@@ -1,0 +1,21 @@
+# MAIN: create the channels directory owned by frogplug-cascade with
+# the panel's group and mode 2750 before starting the service.
+[Unit]
+Description=FrogPlug per-channel counters
+After=network.target docker.service
+[Service]
+User=frogplug-cascade
+RuntimeDirectory=frogplug-channel-metrics
+BindPaths=/var/lib/docker/volumes/docker_panel-data/_data/channels:/run/frogplug-channel-metrics
+ExecStart=/usr/bin/python3 -B /usr/local/lib/frogplug/cascade_dashboard.py /run/frogplug-channel-metrics
+Restart=on-failure
+RestartSec=10
+UMask=0027
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/run/frogplug-channel-metrics
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+[Install]
+WantedBy=multi-user.target

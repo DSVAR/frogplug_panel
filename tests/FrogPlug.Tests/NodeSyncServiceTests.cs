@@ -8,6 +8,64 @@ namespace FrogPlug.Tests;
 public sealed class NodeSyncServiceTests
 {
     [Fact]
+    public async Task Telegram_links_match_one_active_account_per_node_and_protocol()
+    {
+        await using var f=await ServiceFixture.CreateAsync();
+        var now=f.Clock.GetUtcNow().UtcDateTime;
+        var a=AddUser(f,"alice",expires:now.AddHours(1));
+        var b=AddUser(f,"bob");
+        a.AllowMtproto=a.AllowTgWeb=b.AllowTgWeb=true;
+        AddUser(f,"expired",expires:now).AllowTgWeb=true;
+        AddUser(f,"disabled",enabled:false).AllowMtproto=true;
+        AddUser(f,"limit",limit:1,used:1).AllowMtproto=true;
+        var node=AddNode(f,"tg",NodeRole.Exit,"web.example.com");
+        node.MtprotoHost="tg.example.com";
+        node.TgWebEnabled=node.MtprotoEnabled=true;
+        node.MtprotoSecret=MtprotoSecret.Generate(node.MtprotoHost);
+        await f.Db.SaveChangesAsync();
+        var agent=new FakeAgentClient();
+        await new NodeSyncService(f.Db,agent,f.Clock,settings:f.Settings).SyncNode(node.Id);
+        var mt=Assert.Single(Assert.Single(agent.AppliedMtproto).Request.Users!);
+        var web=Assert.Single(agent.AppliedTgWeb).Request.Users!;
+        Assert.Equal(2,web.Length);
+        Assert.Equal("u"+a.Id,mt.Name);
+        Assert.Equal(new DateTimeOffset(now.AddHours(1),TimeSpan.Zero).ToUnixTimeSeconds(),mt.Until);
+        Assert.Equal(mt.Secret,TelegramAccess.Secret(node,a,false,null));
+        Assert.NotEqual(node.MtprotoSecret,mt.Secret);
+        Assert.Equal(3,new[]{mt.Secret,web[0].Secret,web[1].Secret}.Distinct().Count());
+        await f.Clients.RegenerateTelegram(a.Id);
+        var rotated=await TelegramAccess.Accounts(f.Db,node,true,now,default);
+        Assert.NotEqual(web[0].Secret,rotated[0].Secret);
+        Assert.Equal(web[1].Secret,rotated[1].Secret);
+        Assert.NotEqual(mt.Secret,TelegramAccess.Secret(node,a,false,await f.Settings.TelegramGeneration(a.Id)));
+        a.IsEnabled=false;
+        await f.Db.SaveChangesAsync();
+        Assert.Empty(await TelegramAccess.Accounts(f.Db,node,false,now,default));
+        Assert.Equal(web[1],Assert.Single(await TelegramAccess.Accounts(f.Db,node,true,now,default)));
+    }
+
+    [Fact]
+    public async Task Foreign_reality_with_separate_web_domain_keeps_web_enabled()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = AddNode(fixture, "exit", NodeRole.Exit, "node.example.com");
+        node.MaskMode = MaskMode.ForeignSite;
+        node.RealitySni = "external.example.com";
+        node.TgWebEnabled = true;
+        node.MtprotoSecret = MtprotoSecret.Generate(node.Domain!);
+        await fixture.Db.SaveChangesAsync();
+        var agent = new FakeAgentClient();
+        await new NodeSyncService(fixture.Db, agent, fixture.Clock, settings: fixture.Settings).SyncNode(node.Id);
+        Assert.True(Assert.Single(agent.AppliedTgWeb).Request.Enabled);
+        Assert.True(Assert.Single(agent.AppliedCaddy).Request.TgWebEnabled);
+        var config = HaproxyConfigBuilder.Build(true, "mt.example.com", node.Domain);
+        Assert.Contains("req.ssl_sni -i node.example.com",config);
+        Assert.Contains("server web 127.0.0.1:8443 send-proxy-v2",config);
+        Assert.Contains("default_backend frogplug-reality",config);
+        Assert.Throws<ArgumentException>(()=>HaproxyConfigBuilder.Build(false,null,"web.example.com\nbind :80"));
+    }
+
+    [Fact]
     public async Task Pool_mux_setting_reaches_only_configured_carrier()
     {
         await using var fixture = await ServiceFixture.CreateAsync();

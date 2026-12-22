@@ -51,15 +51,23 @@ else
         <section class="personal-actions">
             <label for="subscription-url">Ссылка подписки</label>
             <div class="personal-url">
-                <input id="subscription-url" readonly value="@SubscriptionUrl" />
+                <input id="subscription-url" readonly value="@AllProfilesUrl" />
                 <button type="button" data-copy-target="subscription-url">Копировать</button>
             </div>
-            <button type="button" class="personal-button" data-copy-target="subscription-url">Копировать профиль</button>
+            <button type="button" class="personal-button" data-copy-target="subscription-url">Копировать подписку</button>
         </section>
         <section class="personal-section personal-qr-section">
-            <h2>QR-код для другого устройства</h2>
-            <div class="personal-qr">@((MarkupString)QrSvg.Generate(SubscriptionUrl))</div>
+            <h2>QR-код подписки · профилей в списке @ProtocolLinks.Count</h2>
+            <div class="personal-qr">@((MarkupString)QrSvg.Generate(AllProfilesUrl))</div>
             <p>Откройте Hiddify → «+» → «Сканировать QR».</p>
+            @if (ShowDirectProfile)
+            {
+                <details>
+                    <summary>Hiddify с прямым доступом к российским сайтам</summary>
+                    <p>Отдельный профиль с правилами на устройстве. В общей подписке эти правила не передаются.</p>
+                    <PersonalLinkRow Badge="sing-box" Title="Прямой доступ RU" Link="@($"{SubscriptionUrl}?format=singbox")" />
+                </details>
+            }
         </section>
         @if (ProtocolLinks.Count > 0)
         {
@@ -116,13 +124,14 @@ else
                 <h2>Telegram (MTProto)</h2>
                 @foreach (var node in MtprotoNodes)
                 {
-                    <a class="personal-button" href="@MtprotoLinks.Tg(node.MtprotoRouteHost ?? node.Address, NodePorts.Public, node.MtprotoSecret!)">
+                    var secret = TelegramAccess.Secret(node, User, false, telegramGeneration);
+                    <a class="personal-button" href="@MtprotoLinks.Tg(node.MtprotoRouteHost ?? node.Address, NodePorts.Public, secret)">
                         Подключить в Telegram — @node.Name
                     </a>
                     <PersonalLinkRow Badge="MTProto"
                                      Title="@node.Name"
                                      CountryCode="@node.Country"
-                                     Link="@MtprotoLinks.Https(node.MtprotoRouteHost ?? node.Address, NodePorts.Public, node.MtprotoSecret!)" />
+                                     Link="@MtprotoLinks.Https(node.MtprotoRouteHost ?? node.Address, NodePorts.Public, secret)" />
                 }
             </section>
         }
@@ -133,7 +142,7 @@ else
                 @foreach (var node in TgWebNodes)
                 {
                     <PersonalLinkRow Badge="Telegram Web" Title="@node.Name" CountryCode="@node.Country"
-                                     Link="@TgWebLinks.Https(node.Domain!, node.MtprotoSecret!)" />
+                                     Link="@TgWebLinks.Https(node.Domain!, TelegramAccess.Secret(node, User, true, telegramGeneration))" />
                 }
                 <p>
                     Работает только в клиентах Telegram с поддержкой WEB-прокси:
@@ -150,6 +159,8 @@ else
     private ClientUser? User;
     private string Title = "Личное подключение";
     private string SubscriptionUrl = string.Empty;
+    private string AllProfilesUrl => $"{SubscriptionUrl}?format={SubscriptionService.LinksFormat}";
+    private bool ShowDirectProfile;
     private List<WhitelistLink> WhitelistLinks = [];
     private List<Node> MtprotoNodes = [];
     private List<Node> TgWebNodes = [];
@@ -171,6 +182,7 @@ else
         };
     }
 
+    string? telegramGeneration;
     protected override async Task OnInitializedAsync()
     {
         var result = await Subscriptions.Build(Token);
@@ -182,6 +194,7 @@ else
         if (User is not null && User.IsActiveAt(DateTime.UtcNow))
         {
             ProtocolLinks = await Subscriptions.GetLinks(User);
+            ShowDirectProfile = User.AllowReality && await Settings.GetDirectRuOnDevice();
         }
 
         if (User?.AllowWhitelist == true)
@@ -191,17 +204,19 @@ else
                 .Select(channel => new WhitelistLink(channel.Name, OpenFluxShare.Encode(Whitelists.GetShareConfig(channel))))
                 .ToList();
         }
-        if (User?.AllowMtproto == true)
+        if (User is null || !User.IsActiveAt(DateTime.UtcNow)) return;
+        telegramGeneration = await Settings.TelegramGeneration(User.Id);
+        if (User.AllowMtproto)
         {
             MtprotoNodes = (await Nodes.List())
-                .Where(node => node.MtprotoEnabled && node.MtprotoSecret is not null &&
+                .Where(node => node.IsEnabled && node.MtprotoEnabled && node.MtprotoSecret is not null &&
                     node.MtprotoRouteHost is not null)
                 .ToList();
         }
         if (User?.AllowTgWeb == true)
         {
             TgWebNodes = (await Nodes.List())
-                .Where(node => node.TgWebEnabled && node.MaskMode == MaskMode.OwnDomain &&
+                .Where(node => node.IsEnabled && node.TgWebEnabled &&
                     node.Domain is not null && node.MtprotoSecret is not null)
                 .ToList();
         }

@@ -30,6 +30,7 @@
                   Value="@($"{Format.Bytes(Data.Traffic.UpBytes)} / {Format.Bytes(Data.Traffic.DownBytes)}")"
                   Hint="входящий / исходящий" />
     </div>
+    <ChannelOverview />
     <div class="dashboard-grid">
         <section class="card chart-card">
             <div class="card-h"><h2>Трафик за 24 часа</h2><span class="legend">Входящий · Исходящий</span></div>
@@ -85,7 +86,7 @@
             <div class="card-h"><h2>Загрузка CPU</h2></div>
             @foreach (var node in Data.NodeCpu)
             {
-                <div class="list-row"><span>@node.Name</span><Meter Value="@(node.IsOnline ? (int)node.CpuPercent : 0)" Label="CPU" /></div>
+                <div class="list-row"><span>@node.Name</span><LiveResources NodeId="node.Id" Context="s"><ResourceBar Value="@(s?.Cpu)" /></LiveResources></div>
             }
         </section>
         <section class="card">

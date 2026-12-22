@@ -84,7 +84,11 @@ builder.Services.AddSingleton<SyncQueue>();
 // Cascade availability is decided by Xray's data-plane probes, not agent RPC health.
 builder.Services.AddHostedService<SyncWorker>();
 builder.Services.AddScoped<NodeMonitor>();
+builder.Services.AddSingleton<ResourceMonitor>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ResourceMonitor>());
 builder.Services.AddHostedService<NodeMonitorWorker>();
+builder.Services.AddSingleton<ChannelMonitor>();
+builder.Services.AddHostedService<ChannelMonitor>(sp => sp.GetRequiredService<ChannelMonitor>());
 builder.Services.AddSingleton<XrayReleaseService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<ToastService>();
@@ -362,12 +366,7 @@ static async Task<IResult> BuildSubscriptionResponse(
 
     var requestedFormat = context.Request.Query["format"].ToString();
     var userAgent = context.Request.Headers.UserAgent.ToString();
-    var clientFormat = requestedFormat switch
-    {
-        "singbox" or "xray" => requestedFormat,
-        _ when userAgent.Contains("Hiddify", StringComparison.OrdinalIgnoreCase) => "singbox",
-        _ => null
-    };
+    var clientFormat = SubscriptionService.SelectJsonFormat(requestedFormat, userAgent);
     if (clientFormat is not null
         && await subscriptions.BuildClientJsonProfile(token, clientFormat) is { } clientJson)
     {

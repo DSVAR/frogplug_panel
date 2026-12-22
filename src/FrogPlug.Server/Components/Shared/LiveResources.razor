@@ -1,0 +1,21 @@
+@implements IDisposable
+@using FrogPlug.Core
+@inject FrogPlug.Server.Services.ResourceMonitor Resources
+
+@ChildContent(Resources.Get(NodeId))
+
+@code {
+    [Parameter] public int NodeId { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<NodeResources?> ChildContent { get; set; } = default!;
+    private readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(5));
+
+    protected override void OnInitialized() => _ = RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        while (await timer.WaitForNextTickAsync())
+            await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => timer.Dispose();
+}

@@ -1,0 +1,26 @@
+[Unit]
+Description=FrogPlug ephemeral OpenSSH and echo test fixture
+StopWhenUnneeded=yes
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=frogplug
+DynamicUser=yes
+MemoryMax=160M
+CPUQuota=40%
+LimitCORE=0
+PrivateNetwork=yes
+RuntimeDirectory=frogplug-lab
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=/run/frogplug-lab CASCADE_LAB_SSH=1
+ExecStart=/opt/frogplug-lab/CascadeLab --fixture
+KillMode=mixed
+TimeoutStartSec=35
+TimeoutStopSec=15
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077

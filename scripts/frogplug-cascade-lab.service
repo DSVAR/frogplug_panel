@@ -1,0 +1,29 @@
+# Local echo test only. DynamicUser accounts are not SSH login accounts.
+[Unit]
+Description=FrogPlug isolated cascade test
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=frogplug
+DynamicUser=yes
+MemoryMax=180M
+CPUQuota=40%
+LimitCORE=0
+PrivateNetwork=yes
+ExecStart=/opt/frogplug-lab/FrogPlug.Cascade --local-lab
+KillMode=mixed
+TimeoutStartSec=40
+TimeoutStopSec=35
+WatchdogSec=15
+WatchdogSignal=SIGKILL
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077
