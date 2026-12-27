@@ -214,6 +214,48 @@ public sealed class AuditService(AppDbContext db, IHttpContextAccessor httpConte
         });
         await db.SaveChangesAsync();
     }
+
+    public Task<int> DeleteByIds(IReadOnlyCollection<int> ids)
+    {
+        if (ids.Count == 0)
+        {
+            return Task.FromResult(0);
+        }
+
+        return db.AuditLogs.Where(item => ids.Contains(item.Id)).ExecuteDeleteAsync();
+    }
+
+    public Task<int> DeleteFiltered(string? action, string? admin, DateTime? date)
+    {
+        return ApplyFilters(db.AuditLogs.AsQueryable(), action, admin, date).ExecuteDeleteAsync();
+    }
+
+    public Task<int> ClearAll()
+    {
+        return db.AuditLogs.ExecuteDeleteAsync();
+    }
+
+    public static IQueryable<AuditLog> ApplyFilters(IQueryable<AuditLog> query, string? action, string? admin, DateTime? date)
+    {
+        if (!string.IsNullOrWhiteSpace(action))
+        {
+            query = query.Where(item => item.Action == action);
+        }
+
+        if (!string.IsNullOrWhiteSpace(admin))
+        {
+            query = query.Where(item => item.AdminLogin == admin);
+        }
+
+        if (date is not null)
+        {
+            var start = date.Value.Date.ToUniversalTime();
+            var end = start.AddDays(1);
+            query = query.Where(item => item.At >= start && item.At < end);
+        }
+
+        return query;
+    }
 }
 
 public enum ClientStatus

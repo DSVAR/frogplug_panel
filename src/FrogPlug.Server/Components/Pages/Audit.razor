@@ -1,8 +1,10 @@
 @page "/audit"
 @rendermode InteractiveServer
+@using FrogPlug.Server.Components.Shared
 @using FrogPlug.Server.Data
 @using FrogPlug.Server.Services
 @inject AppDbContext Db
+@inject AuditService AuditLogService
 
 <PageTitle>Журнал</PageTitle>
 <PageHeader Title="Журнал" Subtitle="Действия администраторов и системные события" />
@@ -36,10 +38,30 @@
         <button class="btn" type="button" @onclick="Apply">Применить</button>
     </div>
 
+    <div class="audit-actions" style="display:flex;gap:8px;flex-wrap:wrap;padding:0 0 12px 0;">
+        <button class="secondary-button" type="button" disabled="@(SelectedIds.Count == 0)" @onclick="AskDeleteSelected">
+            Удалить выбранные (@SelectedIds.Count)
+        </button>
+        <button class="secondary-button" type="button" disabled="@(!HasFilters || Total == 0)" @onclick="AskDeleteFiltered">
+            Очистить по фильтру
+        </button>
+        <button class="danger-button" type="button" disabled="@(AllTotal == 0)" @onclick="AskClearAll">
+            Очистить всё
+        </button>
+    </div>
+
     <div class="table-wrap">
         <table class="data-table">
             <thead>
                 <tr>
+                    <th style="width:40px;">
+                        <input class="custom-checkbox"
+                               type="checkbox"
+                               aria-label="Выбрать все на странице"
+                               checked="@AllPageSelected"
+                               disabled="@(Entries.Count == 0)"
+                               @onchange="TogglePageSelection" />
+                    </th>
                     <th>Время</th>
                     <th>Администратор</th>
                     <th>Действие</th>
@@ -49,7 +71,14 @@
             <tbody>
                 @foreach (var entry in Entries)
                 {
-                    <tr>
+                    <tr @key="entry.Id">
+                        <td>
+                            <input class="custom-checkbox"
+                                   type="checkbox"
+                                   aria-label="Выбрать запись @entry.Id"
+                                   checked="@SelectedIds.Contains(entry.Id)"
+                                   @onchange="@(args => ToggleEntrySelection(entry.Id, args.Value is true))" />
+                        </td>
                         <td>@entry.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
                         <td>@entry.AdminLogin</td>
                         <td><span class="chip @AuditLabels.CssClass(entry.Action)">@AuditLabels.Get(entry.Action)</span></td>
@@ -73,15 +102,24 @@
     </div>
 </section>
 
+<ConfirmDialog Visible="ConfirmVisible" Text="@ConfirmText" OnCancel="CancelConfirm" OnConfirm="RunConfirm" />
+
 @code {
     private const int PageSize = 50;
     private List<AuditLog> Entries { get; set; } = [];
     private List<string> Admins { get; set; } = [];
+    private readonly HashSet<int> SelectedIds = [];
     private string Action { get; set; } = string.Empty;
     private string Admin { get; set; } = string.Empty;
     private DateTime? Date { get; set; }
     private int Page { get; set; } = 1;
     private int Total { get; set; }
+    private int AllTotal { get; set; }
+    private bool ConfirmVisible { get; set; }
+    private string ConfirmText { get; set; } = string.Empty;
+    private PendingCleanup CleanupMode { get; set; }
+    private bool HasFilters => !string.IsNullOrWhiteSpace(Action) || !string.IsNullOrWhiteSpace(Admin) || Date is not null;
+    private bool AllPageSelected => Entries.Count > 0 && Entries.All(item => SelectedIds.Contains(item.Id));
     private int TotalPages => Math.Max(1, (int)Math.Ceiling(Total / (double)PageSize));
     private IReadOnlyList<AuditActionOption> ActionOptions { get; } = AuditLabels.Codes
         .Order()
@@ -90,57 +128,165 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadAdmins();
+        await Load();
+    }
+
+    private async Task LoadAdmins()
+    {
         Admins = await Db.AuditLogs.AsNoTracking()
             .Select(item => item.AdminLogin)
             .Distinct()
             .OrderBy(item => item)
             .ToListAsync();
-        await Load();
     }
 
     private async Task Apply()
     {
         Page = 1;
+        SelectedIds.Clear();
         await Load();
     }
 
     private async Task PreviousPage()
     {
         Page = Math.Max(1, Page - 1);
+        SelectedIds.Clear();
         await Load();
     }
 
     private async Task NextPage()
     {
         Page = Math.Min(TotalPages, Page + 1);
+        SelectedIds.Clear();
+        await Load();
+    }
+
+    private void ToggleEntrySelection(int id, bool selected)
+    {
+        if (selected)
+        {
+            SelectedIds.Add(id);
+        }
+        else
+        {
+            SelectedIds.Remove(id);
+        }
+    }
+
+    private void TogglePageSelection(ChangeEventArgs args)
+    {
+        if (args.Value is true)
+        {
+            foreach (var entry in Entries)
+            {
+                SelectedIds.Add(entry.Id);
+            }
+        }
+        else
+        {
+            foreach (var entry in Entries)
+            {
+                SelectedIds.Remove(entry.Id);
+            }
+        }
+    }
+
+    private void AskDeleteSelected()
+    {
+        if (SelectedIds.Count == 0)
+        {
+            return;
+        }
+
+        CleanupMode = PendingCleanup.Selected;
+        ConfirmText = $"Удалить выбранные записи ({SelectedIds.Count}) из журнала?";
+        ConfirmVisible = true;
+    }
+
+    private void AskDeleteFiltered()
+    {
+        if (!HasFilters || Total == 0)
+        {
+            return;
+        }
+
+        CleanupMode = PendingCleanup.Filtered;
+        ConfirmText = $"Удалить все записи по текущему фильтру ({Total})?";
+        ConfirmVisible = true;
+    }
+
+    private void AskClearAll()
+    {
+        if (AllTotal == 0)
+        {
+            return;
+        }
+
+        CleanupMode = PendingCleanup.All;
+        ConfirmText = $"Полностью очистить журнал ({AllTotal})? Это действие нельзя отменить.";
+        ConfirmVisible = true;
+    }
+
+    private void CancelConfirm()
+    {
+        ConfirmVisible = false;
+        CleanupMode = PendingCleanup.None;
+    }
+
+    private async Task RunConfirm()
+    {
+        ConfirmVisible = false;
+        var mode = CleanupMode;
+        CleanupMode = PendingCleanup.None;
+
+        switch (mode)
+        {
+            case PendingCleanup.Selected:
+                await AuditLogService.DeleteByIds(SelectedIds.ToArray());
+                break;
+            case PendingCleanup.Filtered:
+                await AuditLogService.DeleteFiltered(Action, Admin, Date);
+                break;
+            case PendingCleanup.All:
+                await AuditLogService.ClearAll();
+                break;
+            default:
+                return;
+        }
+
+        SelectedIds.Clear();
+        await LoadAdmins();
+        if (!string.IsNullOrWhiteSpace(Admin) && !Admins.Contains(Admin))
+        {
+            Admin = string.Empty;
+        }
+
         await Load();
     }
 
     private async Task Load()
     {
-        var query = Db.AuditLogs.AsNoTracking().AsQueryable();
-        if (!string.IsNullOrWhiteSpace(Action))
-        {
-            query = query.Where(item => item.Action == Action);
-        }
-
-        if (!string.IsNullOrWhiteSpace(Admin))
-        {
-            query = query.Where(item => item.AdminLogin == Admin);
-        }
-
-        if (Date is not null)
-        {
-            var start = Date.Value.Date.ToUniversalTime();
-            var end = start.AddDays(1);
-            query = query.Where(item => item.At >= start && item.At < end);
-        }
-
+        AllTotal = await Db.AuditLogs.AsNoTracking().CountAsync();
+        var query = AuditService.ApplyFilters(Db.AuditLogs.AsNoTracking().AsQueryable(), Action, Admin, Date);
         Total = await query.CountAsync();
+        if (Page > TotalPages)
+        {
+            Page = TotalPages;
+        }
+
         Entries = await query.OrderByDescending(item => item.At)
             .Skip((Page - 1) * PageSize)
             .Take(PageSize)
             .ToListAsync();
+    }
+
+    private enum PendingCleanup
+    {
+        None,
+        Selected,
+        Filtered,
+        All
     }
 
     private sealed record AuditActionOption(string Code, string Label);
