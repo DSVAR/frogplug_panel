@@ -1,0 +1,21 @@
+[Unit]
+Description=FrogPlug XHTTP slow requests and errors
+After=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/setpriv --reuid=10001 --regid=10001 --clear-groups /usr/local/lib/frogplug/xhttp-watch
+Restart=always
+RestartSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+MemoryMax=48M
+CPUQuota=5%
+LogRateLimitIntervalSec=60
+LogRateLimitBurst=60
+
+[Install]
+WantedBy=multi-user.target

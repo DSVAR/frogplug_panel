@@ -325,7 +325,9 @@ static async Task<IResult> BuildSubscriptionResponse(
     HttpContext context,
     PublicLinkOptions publicLinks)
 {
-    if (IsOpenFluxRequest(context.Request))
+    var requestedFormat = context.Request.Query["format"].ToString();
+    var balanceOnly = requestedFormat == SubscriptionService.BalanceFormat;
+    if (!balanceOnly && IsOpenFluxRequest(context.Request))
     {
         var transports = OpenFluxSubscriptionRequest.Transports(context.Request);
         var openFlux = await subscriptions.BuildOpenFlux(token, transports);
@@ -334,8 +336,8 @@ static async Task<IResult> BuildSubscriptionResponse(
             : Results.Text(openFlux.Body, "application/json; charset=utf-8");
     }
 
-    var result = await subscriptions.Build(token);
-    if (result.User is null)
+    var result = await subscriptions.Build(token, balanceOnly);
+    if (result.User is null || (balanceOnly && result.Body.Length == 0))
     {
         return Results.NotFound();
     }
@@ -364,7 +366,6 @@ static async Task<IResult> BuildSubscriptionResponse(
     context.Response.Headers["content-disposition"] =
         $"attachment; filename=\"subscription\"; filename*=UTF-8''{encodedFileName}";
 
-    var requestedFormat = context.Request.Query["format"].ToString();
     var userAgent = context.Request.Headers.UserAgent.ToString();
     var clientFormat = SubscriptionService.SelectJsonFormat(requestedFormat, userAgent);
     if (clientFormat is not null

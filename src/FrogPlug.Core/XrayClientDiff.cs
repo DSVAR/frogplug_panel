@@ -10,7 +10,8 @@ public sealed record XrayClientChange(
 
 public sealed record XrayClientDiffResult(
     bool IsClientOnlyChange,
-    IReadOnlyList<XrayClientChange> Changes);
+    IReadOnlyList<XrayClientChange> Changes,
+    bool UpdateRoutes = false);
 
 public static class XrayClientDiff
 {
@@ -25,12 +26,39 @@ public static class XrayClientDiff
             var changes = CompareInbounds(oldInbounds, newInbounds);
             RemoveClients(oldRoot);
             RemoveClients(newRoot);
-            var onlyClients = JsonNode.DeepEquals(oldRoot, newRoot);
-            return new XrayClientDiffResult(onlyClients, changes);
+            if (JsonNode.DeepEquals(oldRoot, newRoot))
+                return new XrayClientDiffResult(true, changes);
+
+            // A sticky pool embeds each member's email in several rules. Only ignore
+            // membership of the identities being changed, never targets or rule order.
+            if (changes.Count > 0 && oldRoot["api"]?["services"] is JsonArray services &&
+                services.Any(s => (string?)s == "RoutingService"))
+            {
+                var emails = changes.SelectMany(c => c.RemovedEmails.Concat(
+                    c.AddedClients.Select(u => u["email"]!.GetValue<string>()))).ToHashSet(StringComparer.Ordinal);
+                StripMembership(oldRoot, emails);
+                StripMembership(newRoot, emails);
+                if (JsonNode.DeepEquals(oldRoot, newRoot))
+                    return new XrayClientDiffResult(true, changes, UpdateRoutes: true);
+            }
+            return new XrayClientDiffResult(false, changes);
         }
         catch (JsonException)
         {
             return new XrayClientDiffResult(false, []);
+        }
+    }
+
+    private static void StripMembership(JsonObject root, HashSet<string> changed)
+    {
+        if (root["routing"]?["rules"] is not JsonArray rules) return;
+        for (var i = rules.Count - 1; i >= 0; i--)
+        {
+            if (rules[i]?["user"] is not JsonArray users || users.Count == 0) continue;
+            for (var j = users.Count - 1; j >= 0; j--)
+                if (users[j] is JsonValue user && changed.Contains(user.GetValue<string>()))
+                    users.RemoveAt(j);
+            if (users.Count == 0) rules.RemoveAt(i);
         }
     }
 
@@ -49,14 +77,11 @@ public static class XrayClientDiff
 
             var oldClients = ReadClients(oldInbound);
             var newClients = ReadClients(newInbound);
-            if (oldClients.Keys.Intersect(newClients.Keys, StringComparer.Ordinal)
-                .Any(email => !JsonNode.DeepEquals(oldClients[email], newClients[email])))
-            {
-                return [];
-            }
-
-            var removed = oldClients.Keys.Except(newClients.Keys, StringComparer.Ordinal).ToArray();
-            var added = newClients.Keys.Except(oldClients.Keys, StringComparer.Ordinal)
+            // An ID rotation reuses the email. Revoke the old client before adding it back.
+            var removed = oldClients.Keys.Where(email => !newClients.TryGetValue(email, out var item) ||
+                !JsonNode.DeepEquals(oldClients[email], item)).ToArray();
+            var added = newClients.Keys.Where(email => !oldClients.TryGetValue(email, out var item) ||
+                    !JsonNode.DeepEquals(newClients[email], item))
                 .Select(email => newClients[email])
                 .ToArray();
             if (removed.Length > 0 || added.Length > 0)

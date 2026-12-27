@@ -1,0 +1,29 @@
+[Unit]
+Description=FrogPlug parallel Hysteria2 cascade listener
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/setpriv --reuid=10001 --regid=10001 --clear-groups /usr/bin/python3 -IB /usr/local/lib/frogplug-ha/hy2_cascade.py 18443
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=7
+Environment=GOMEMLIMIT=145MiB
+MemoryMax=256M
+CPUQuota=75%
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+ProtectSystem=strict
+ReadWritePaths=/etc/frogplug-node/hysteria
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LimitCORE=0
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

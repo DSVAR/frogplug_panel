@@ -5,6 +5,36 @@ namespace FrogPlug.Tests;
 
 public sealed class XrayClientDiffTests
 {
+    [Theory]
+    [InlineData("sticky")]
+    [InlineData("leastLoad")]
+    public void Membership_and_rekeys_are_dynamic_but_not_policy_changes(string strategy)
+    {
+        var entry = new NodeSpec { Id=1, Roles="Entry, RuExit", Name="main", Address="192.0.2.1",
+            Domain="main.example.org", CascadeUuid=Guid.NewGuid(), XhttpPath="/test" };
+        var nodes = new[] { entry, entry with { Id=3, Roles="Exit", Address="192.0.2.3" },
+            entry with { Id=4, Roles="Exit", Address="192.0.2.4" } };
+        var users = Enumerable.Range(1,10).Select(i => new UserSpec { Id=i, VlessUuid=Guid.NewGuid() }).ToArray();
+        string Build(UserSpec[] u) => XrayConfigBuilder.Build(entry, nodes, u, [], strategy);
+        var before = Build(users);
+        var after = Build(users[..9]);
+        foreach (var update in new[] { XrayClientDiff.Compare(before, after), XrayClientDiff.Compare(after, before) })
+        {
+            Assert.True(update.IsClientOnlyChange);
+            Assert.True(update.UpdateRoutes);
+            Assert.Equal(3, update.Changes.Count);
+        }
+        var rekey = XrayClientDiff.Compare(before, Build([..users[..9], users[9] with { VlessUuid=Guid.NewGuid() }]));
+        Assert.True(rekey.IsClientOnlyChange);
+        Assert.False(rekey.UpdateRoutes);
+        Assert.All(rekey.Changes, change =>
+        {
+            Assert.Contains("u10", change.RemovedEmails);
+            Assert.Contains(change.AddedClients, c => (string?)c["email"] == "u10");
+        });
+        Assert.False(XrayClientDiff.Compare(before, after.Replace("geoip:private", "geoip:ru")).IsClientOnlyChange);
+    }
+
     [Fact]
     public void Finds_added_and_removed_clients_per_inbound()
     {

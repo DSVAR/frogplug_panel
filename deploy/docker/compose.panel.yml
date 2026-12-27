@@ -8,6 +8,7 @@ services:
       SubscriptionPath: ${SUBSCRIPTION_PATH:-}
       DataDirectory: /data
       TrustedProxyNetworks: 172.16.0.0/12
+      HysteriaCascadePorts__1: ${HYSTERIA_CASCADE_PORT_1:-}
     ports:
       - "127.0.0.1:5280:5280"
     volumes:

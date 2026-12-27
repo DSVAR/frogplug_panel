@@ -1,0 +1,11 @@
+[Unit]
+Description=Check FrogPlug subscription, transports and exits every two minutes
+
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=120
+AccuracySec=5
+Unit=fp-profile-check.service
+
+[Install]
+WantedBy=timers.target

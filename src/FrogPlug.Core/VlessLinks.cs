@@ -19,14 +19,17 @@ public static class VlessLinks
     }
 
     // XHTTP: свой домен использует TLS, чужой — Reality.
-    public static string Xhttp(NodeSpec node, UserSpec user, string remark)
+    public static string Xhttp(NodeSpec node, UserSpec user, string remark, bool reuseSingleConnection = false)
     {
         if (node.MaskMode == MaskMode.OwnDomain)
         {
             var domain = Uri.EscapeDataString(node.Domain ?? string.Empty);
+            // Balance reuses a single HTTP/2 connection and rotates it on either limit.
+            const string xmux = """{"xmux":{"maxConnections":1,"hMaxRequestTimes":800,"hMaxReusableSecs":1200}}""";
+            var extra = reuseSingleConnection ? "&extra=" + Uri.EscapeDataString(xmux) : "";
             return $"vless://{user.VlessUuid}@{node.Address}:{NodePorts.Public}?encryption=none&security=tls"
                 + $"&sni={domain}&alpn=h2&fp={Uri.EscapeDataString(node.RealityFingerprint)}"
-                + $"&type=xhttp&path={Uri.EscapeDataString(node.XhttpPath)}&mode={Uri.EscapeDataString(node.XhttpMode)}#{Uri.EscapeDataString(remark)}";
+                + $"&type=xhttp&path={Uri.EscapeDataString(node.XhttpPath)}&mode={Uri.EscapeDataString(node.XhttpMode)}{extra}#{Uri.EscapeDataString(remark)}";
         }
         var sni = Uri.EscapeDataString(RealitySni(node));
         return $"vless://{user.VlessUuid}@{node.Address}:{NodePorts.Public}?encryption=none&security=reality"

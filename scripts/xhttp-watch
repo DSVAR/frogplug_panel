@@ -1,0 +1,16 @@
+#!/bin/bash
+# Follow completed XHTTP requests. Never emit path, headers or client addresses.
+set -euo pipefail
+config=/etc/frogplug-node/xray/config.json
+log=/var/lib/frogplug-node/logs/caddy-access.log
+prefix=$(jq -er '.inbounds[] | select(.tag=="vless-xhttp") | .streamSettings.xhttpSettings.path | select(length>1)' "$config")
+tail -n 0 -F "$log" | jq --unbuffered -Rr --arg prefix "$prefix" '
+  fromjson? | select((.request.uri // "") | startswith($prefix))
+  | .request.method as $method | (.duration // 0) as $seconds
+  | (if .status >= 400 then "http_error"
+     elif .status == 0 then "cancelled"
+     elif $method == "POST" and $seconds >= 5 then "slow_upload"
+     elif $method == "GET" and $seconds >= 15 and .size == 0 then "empty_download"
+     else empty end) as $event
+  | ["xhttp", $event, ($method | if .=="GET" or .=="POST" then . else "other" end),
+     (.ts | floor | todateiso8601), .status, ($seconds*1000|floor), .bytes_read, .size] | @tsv'

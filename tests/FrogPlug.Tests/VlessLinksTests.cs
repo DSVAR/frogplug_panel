@@ -56,6 +56,18 @@ public sealed class VlessLinksTests
     }
 
     [Fact]
+    public void Balance_xmux_preserves_the_mode_path_and_remark_and_skips_reality()
+    {
+        var tls = Node() with { MaskMode = MaskMode.OwnDomain, XhttpMode = "stream-up", XhttpPath = "/test?a=1&b=2" };
+        var link = VlessLinks.Xhttp(tls, User(), "A # B", reuseSingleConnection: true);
+        Assert.Contains("path=%2Ftest%3Fa%3D1%26b%3D2&mode=stream-up&extra=%7B", link);
+        Assert.EndsWith("#A%20%23%20B", link);
+        Assert.DoesNotContain("&extra=", VlessLinks.Xhttp(tls, User(), "A # B"));
+        Assert.Equal(VlessLinks.Xhttp(Node(), User(), "R"),
+            VlessLinks.Xhttp(Node(), User(), "R", reuseSingleConnection: true));
+    }
+
+    [Fact]
     public void Remark_is_encoded_with_country_flag()
     {
         var node = Node() with { Name = "N", Country = "CZ" };

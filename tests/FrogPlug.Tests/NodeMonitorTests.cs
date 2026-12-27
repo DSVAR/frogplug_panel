@@ -1,3 +1,5 @@
+extern alias AgentAssembly;
+using Agent = AgentAssembly::FrogPlug.Agent;
 using FrogPlug.Core;
 using FrogPlug.Server.Data;
 using FrogPlug.Server.Services;
@@ -7,6 +9,90 @@ namespace FrogPlug.Tests;
 
 public sealed class NodeMonitorTests
 {
+    private sealed class EmptyMainXray : Agent.ICommandRunner
+    {
+        public Task<Agent.CommandResult> RunAsync(string binary, IReadOnlyList<string> args,
+            TimeSpan timeout, CancellationToken token = default)
+        {
+            Assert.Contains("statsquery", args);
+            return Task.FromResult(new Agent.CommandResult(0, "{}", ""));
+        }
+    }
+
+    [Fact]
+    public async Task Isolated_listener_ledger_flows_through_agent_and_panel_exactly_once()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            // Same totals as the 20-change test. Only synthetic identifiers.
+            await File.WriteAllTextAsync(path, """
+                {"Epoch":"12345678901234567890123456789012","Users":{"u2":{"Up":3160,"Down":5247460}}}
+                """);
+            var manager = new Agent.Services.XrayManager(
+                Microsoft.Extensions.Options.Options.Create(new Agent.AgentOptions { HysteriaUsagePath=path }),
+                new EmptyMainXray(), new Agent.PhysicalFileSystem());
+            await using var f = await ServiceFixture.CreateAsync();
+            var other = AddUser(f, "one");
+            var owner = AddUser(f, "two");
+            var node = AddNode(f, "entry");
+            await f.Db.SaveChangesAsync();
+            var agent = new FakeAgentClient();
+            var json = System.Text.Json.JsonSerializerOptions.Web;
+            for (int i = 0; i < 3; i++)
+            {
+                var totals = await manager.GetStatsAsync(true, CancellationToken.None);
+                var payload = System.Text.Json.JsonSerializer.Serialize(totals, json);
+                agent.Stats[node.Name] = System.Text.Json.JsonSerializer.Deserialize<TrafficStats>(payload, json)!;
+                await new NodeMonitor(f.Db, agent, f.Clock).CollectOnce();
+            }
+            Assert.Equal(0, other.UsedDownloadBytes);
+            Assert.Equal(5_247_460, owner.UsedDownloadBytes);
+            Assert.Equal(3_160, owner.UsedUploadBytes);
+            Assert.Equal(5_247_460, (await f.Db.TrafficHourly.SingleAsync()).DownBytes);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Hysteria_checkpoint_survives_replay_missing_poll_and_quota_crossing()
+    {
+        await using var f = await ServiceFixture.CreateAsync();
+        var user = AddUser(f, "one");
+        user.TrafficLimitBytes = 500;
+        var node = AddNode(f, "entry");
+        await f.Db.SaveChangesAsync();
+        var client = new FakeAgentClient();
+        var epoch = Guid.NewGuid().ToString("N");
+        var usage = new HysteriaUsage(epoch, new() {
+            ["u1"] = new(25, 100), ["u1-direct"] = new(150, 100), ["node3"] = new(11, 12) });
+        async Task Poll(HysteriaUsage? snapshot, long tcp = 0)
+        {
+            client.Stats[node.Name] = new TrafficStats(new() { ["u1"] = new(0, tcp) }, Hysteria: snapshot);
+            await new NodeMonitor(f.Db, client, f.Clock).CollectOnce();
+        }
+        await Poll(usage, 40);
+        await Poll(usage);
+        await Poll(null);
+        Assert.Equal(25, user.UsedUploadBytes);
+        Assert.Equal(140, user.UsedDownloadBytes);
+        usage.Users["u1"] = new(20, 90);
+        await Poll(usage);
+        usage.Users["u1"] = new(50, 400);
+        await Poll(usage);
+        Assert.True(user.IsActiveAt(f.Clock.GetUtcNow().UtcDateTime));
+        var fresh = new HysteriaUsage(Guid.NewGuid().ToString("N"), new() { ["u1"] = new(1, 9) });
+        await Poll(fresh);
+        await Poll(usage);
+        await Poll(fresh);
+        Assert.False(user.IsActiveAt(f.Clock.GetUtcNow().UtcDateTime));
+        Assert.Equal(51, user.UsedUploadBytes);
+        Assert.Equal(449, user.UsedDownloadBytes);
+        Assert.Equal(449, (await f.Db.NodeTrafficDaily.SingleAsync()).DownBytes);
+        Assert.Equal(449, (await f.Db.UserTrafficDaily.SingleAsync()).DownBytes);
+        Assert.Equal(51, (await f.Db.TrafficHourly.SingleAsync()).UpBytes);
+    }
+
     [Fact]
     public async Task Telegram_counters_are_per_user_and_not_counted_twice()
     {

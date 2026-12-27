@@ -1,0 +1,27 @@
+[Unit]
+Description=Steer new UDP 18443 flows to the parallel listener
+After=network-online.target docker.service ufw.service fp-hy2-next.service
+Wants=fp-hy2-next.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -IB /usr/local/lib/frogplug-ha/next/hy2_switch.py
+ExecStopPost=/usr/bin/python3 -IB /usr/local/lib/frogplug-ha/next/hy2_switch.py drain
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+ProtectSystem=strict
+ReadWritePaths=/run/xtables.lock
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LimitCORE=0
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

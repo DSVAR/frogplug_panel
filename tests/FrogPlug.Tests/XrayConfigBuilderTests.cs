@@ -218,6 +218,65 @@ public sealed class XrayConfigBuilderTests
     }
 
     [Fact]
+    public void Instagram_quic_preserves_sticky_exit_and_other_traffic()
+    {
+        var main = Node(1, "Entry, RuExit");
+        var users = Enumerable.Range(1, 4)
+            .Select(i => new UserSpec { Id = i, VlessUuid = Guid.Parse($"00000000-0000-0000-0000-00000000000{i}"), IsEnabled = true, AllowReality = true })
+            .ToArray();
+        RuleSpec[] rules = [
+            new() { Order = 1, Kind = "Full", Value = "blocked.cdninstagram.com", Target = "block", IsEnabled = true },
+            new() { Order = 2, Kind = "Full", Value = "video.cdninstagram.com", Target = "role:Exit", IsEnabled = true },
+            new() { Order = 3, Kind = "Full", Value = "notinstagram.com", Target = "role:Exit", IsEnabled = true },
+            new() { Order = 4, Kind = "Full", Value = "instagram-p3-shv-01-fra5.fbcdn.net", Target = "role:Exit", IsEnabled = true },
+            new() { Order = 5, Kind = "Full", Value = "graph.facebook.com", Target = "role:Exit", IsEnabled = true },
+            new() { Order = 6, Kind = "Full", Value = "static.xx.fbcdn.net", Target = "role:Exit", IsEnabled = true },
+            new() { Order = 7, Kind = "Port", Value = "443,8443", Target = "role:Exit", IsEnabled = true }
+        ];
+        var cfg = JsonNode.Parse(XrayConfigBuilder.Build(main, [main, Node(2, "Exit"), Node(3, "Exit")], users, rules, "sticky"))!;
+        var routes = RoutingRules(cfg.AsObject()).ToList();
+        var media = routes.Where(r => (string?)r!["network"] == "udp" && r["domain"] != null).ToList();
+        var mediaIps = routes.Where(r => (string?)r!["network"] == "udp" && r["ip"] != null).ToList();
+        Assert.NotEmpty(media);
+        Assert.NotEmpty(mediaIps);
+        var ips = mediaIps.SelectMany(r => r!["ip"]!.AsArray()).Select(x => x!.GetValue<string>()).ToHashSet();
+        Assert.Equal(["geoip:facebook"], ips.OrderBy(x => x));
+        var patterns = media.SelectMany(r => r!["domain"]!.AsArray()).Select(x => x!.GetValue<string>()).ToHashSet();
+        Assert.Contains("full:instagram-p3-shv-01-fra5.fbcdn.net", patterns);
+        Assert.Contains("full:graph.facebook.com", patterns);
+        Assert.DoesNotContain("full:static.xx.fbcdn.net", patterns);
+        bool Matches(string host) => patterns.Where(x => x.StartsWith("regexp:"))
+            .Any(x => System.Text.RegularExpressions.Regex.IsMatch(host, x[7..]));
+        Assert.True(Matches("instagram-p3-shv-01-ams2.fbcdn.net"));
+        Assert.True(Matches("scontent-fra3-2.xx.fbcdn.net"));
+        Assert.True(Matches("edge-ig-dgw-shv-01-fra5.facebook.com"));
+        Assert.False(Matches("instagram-p3-shv-01-ams2.fbcdn.net.example.com"));
+        Assert.False(Matches("abc-netseer-ipaddr-assoc.xy.fbcdn.net"));
+        Assert.False(Matches("edge-mqtt.facebook.com"));
+        Assert.InRange(routes.FindIndex(r => r!.ToString().Contains("blocked.cdninstagram.com")), 0, routes.IndexOf(media[0]) - 1);
+        foreach (var r in media)
+        {
+            Assert.Equal("443", (string?)r!["port"]);
+            Assert.DoesNotContain("notinstagram.com", r.ToString());
+            var next = routes[routes.IndexOf(r) + 1]!;
+            var original = (string?)next["network"] == "udp" && next["ip"] != null
+                ? routes[routes.IndexOf(r) + 2]!
+                : next;
+            Assert.Equal("ig-" + (string?)original["balancerTag"], (string?)r["balancerTag"]);
+            Assert.True(JsonNode.DeepEquals(original["user"], r["user"]));
+        }
+        foreach (var id in new[] {2,3})
+        {
+            var pool = cfg["routing"]!["balancers"]!.AsArray().Single(p => (string?)p!["tag"] == $"ig-balancer-exit-prefer-{id}")!;
+            Assert.Equal($"ig-node-{id}", (string?)pool["selector"]![0]);
+            Assert.Equal($"ig-node-{5-id}", (string?)pool["fallbackTag"]);
+            var outs = cfg["outbounds"]!.AsArray();
+            Assert.Equal("allow", (string?)outs.Single(o => (string?)o!["tag"] == $"ig-node-{id}")!["mux"]!["xudpProxyUDP443"]);
+            Assert.Null(outs.Single(o => (string?)o!["tag"] == $"node-{id}")!["mux"]!["xudpProxyUDP443"]);
+        }
+    }
+
+    [Fact]
     public void Sticky_strategy_shards_users_with_mutual_failover()
     {
         var main = Node(1, "Entry, RuExit");
@@ -231,6 +290,13 @@ public sealed class XrayConfigBuilderTests
 
         var balancers = config["routing"]!["balancers"]!.AsArray();
         Assert.Equal(2, balancers.Count);
+        foreach (var b in balancers)
+        {
+            var strategy = b!["strategy"]!;
+            Assert.Equal("leastLoad", (string?)strategy["type"]);
+            Assert.Equal(1, (int)strategy["settings"]!["expected"]!);
+            Assert.Equal(0.25, (double)strategy["settings"]!["tolerance"]!);
+        }
         Assert.Equal("balancer-exit-prefer-2", (string?)balancers[0]!["tag"]);
         Assert.Equal(["node-2"], balancers[0]!["selector"]!.AsArray().Select(item => (string?)item).ToArray());
         Assert.Equal("node-3", (string?)balancers[0]!["fallbackTag"]);

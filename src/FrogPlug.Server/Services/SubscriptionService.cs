@@ -7,13 +7,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FrogPlug.Server.Services;
 
-public sealed class SubscriptionService(AppDbContext db, SettingsService settings)
+public sealed class SubscriptionService(AppDbContext db, SettingsService settings, IConfiguration? configuration = null)
 {
     public const string LinksFormat = "links";
+    public const string BalanceFormat = "balance";
 
     public static string? SelectJsonFormat(string requested, string userAgent) => requested switch
     {
-        LinksFormat => null,
+        LinksFormat or BalanceFormat => null,
         "singbox" or "xray" => requested,
         _ when userAgent.Contains("Hiddify", StringComparison.OrdinalIgnoreCase) => "singbox",
         _ => null
@@ -32,10 +33,11 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
     }
 
     // Сборка подписки для Happ.
-    public async Task<(ClientUser? User, string Body, string ProfileTitle, string? SupportUrl, int UpdateHours, string? PublicBaseUrl)> Build(string token)
+    public async Task<(ClientUser? User, string Body, string ProfileTitle, string? SupportUrl, int UpdateHours, string? PublicBaseUrl)> Build(string token, bool balanceOnly = false)
     {
         var user = await db.ClientUsers.FirstOrDefaultAsync(item => item.SubscriptionToken == token);
         var title = await settings.GetProfileTitle();
+        if (balanceOnly) title += " · Balance";
         var support = await settings.GetSupportUrl();
         var hours = await settings.GetSubscriptionUpdateHours();
         var baseUrl = await settings.GetPublicBaseUrl();
@@ -51,13 +53,19 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
             const string inactive = "vless://00000000-0000-0000-0000-000000000000@0.0.0.0:1?encryption=none#Подписка неактивна";
             return (user, inactive, title, support, hours, baseUrl);
         }
-        var links = await GetLinks(user);
+        var links = await GetLinks(user, balanceOnly);
+        if (balanceOnly)
+        {
+            links = links.Where(item => item.BalanceMember).ToArray();
+        }
         var body = string.Join('\n', links.Select(item => item.Link));
         return (user, Convert.ToBase64String(Encoding.UTF8.GetBytes(body)), title, support, hours, baseUrl);
     }
 
     // Подписка для приложения OpenFlux.
-    public async Task<IReadOnlyList<SubscriptionLinkEntry>> GetLinks(ClientUser user)
+    public Task<IReadOnlyList<SubscriptionLinkEntry>> GetLinks(ClientUser user) => GetLinks(user, false);
+
+    private async Task<IReadOnlyList<SubscriptionLinkEntry>> GetLinks(ClientUser user, bool balanceOnly)
     {
         var nodes = await db.Nodes
             .Where(node => node.IsEnabled && node.Role.HasFlag(NodeRole.Entry))
@@ -66,6 +74,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
             .ToListAsync();
         var userSpec = new UserSpec { Id = user.Id, Name = user.Name, VlessUuid = user.VlessUuid };
         var links = new List<SubscriptionLinkEntry>();
+        var balancePairAdded = false;
         var directRuOnDevice = await settings.GetDirectRuOnDevice();
         var entryCount = nodes.Count(node => node.RealityEnabled || node.XhttpEnabled);
         foreach (var node in nodes)
@@ -90,6 +99,9 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
             var xhttpFirst = node.MaskMode == MaskMode.OwnDomain
                 && user.AllowXhttp && node.XhttpEnabled
                 && !string.IsNullOrWhiteSpace(node.Domain);
+            // Pick one complete pair on a single entry. Direct profiles use the
+            // same protocol names but different credentials and routing.
+            var balanceMember = !balancePairAdded && hasTls && xhttpFirst;
 
             if (!directRuOnDevice && !whitelist && node.Role.HasFlag(NodeRole.RuExit))
             {
@@ -143,7 +155,9 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                     SubscriptionLinkProtocol.Xhttp,
                     node.Name,
                     node.Country,
-                    VlessLinks.Xhttp(spec, userSpec, NodeRemarks.Xhttp(spec, user.Name, entryCount > 1, primary))));
+                    VlessLinks.Xhttp(spec, userSpec, NodeRemarks.Xhttp(spec, user.Name, entryCount > 1, primary),
+                        reuseSingleConnection: balanceOnly && balanceMember),
+                    BalanceMember: balanceMember));
             }
 
             var hasHysteria = ProtocolAvailability.Hysteria2 && user.AllowHysteria && node.HysteriaEnabled;
@@ -153,8 +167,10 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                     SubscriptionLinkProtocol.Tls,
                     node.Name,
                     node.Country,
-                    VlessLinks.Tls(spec, userSpec, NodeRemarks.Reality(spec, user.Name, entryCount > 1, primary: true))));
+                    VlessLinks.Tls(spec, userSpec, NodeRemarks.Reality(spec, user.Name, entryCount > 1, primary: true)),
+                    BalanceMember: balanceMember));
                 AddXhttp(false);
+                balancePairAdded |= balanceMember;
             }
             else if (xhttpFirst)
             {
@@ -172,6 +188,10 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
 
             if (hasHysteria)
             {
+                // Advertise the parallel listener without moving the agent-managed UDP service.
+                var cascadePort = configuration?.GetValue<int?>($"HysteriaCascadePorts:{node.Id}");
+                if (cascadePort is < 1024 or > 65535)
+                    throw new InvalidOperationException($"Invalid Hysteria cascade port for node {node.Id}");
                 links.Add(new SubscriptionLinkEntry(
                     SubscriptionLinkProtocol.Hysteria,
                     node.Name,
@@ -180,7 +200,7 @@ public sealed class SubscriptionService(AppDbContext db, SettingsService setting
                         user.Id.ToString(),
                         user.VlessUuid.ToString(),
                         node.Domain ?? node.Address,
-                        node.HysteriaPort,
+                        cascadePort ?? node.HysteriaPort,
                         NodeRemarks.Hysteria(spec, user.Name, entryCount > 1),
                         // Узлы синхронизируются без salamander: ссылка должна повторять конфигурацию сервера.
                         null,
@@ -390,7 +410,8 @@ public sealed record SubscriptionLinkEntry(
     SubscriptionLinkProtocol Protocol,
     string NodeName,
     string CountryCode,
-    string Link);
+    string Link,
+    bool BalanceMember = false);
 
 public sealed record OpenFluxSubscriptionResult(
     ClientUser? User,

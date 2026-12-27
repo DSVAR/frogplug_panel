@@ -8,3 +8,6 @@ obj/
 appdata/
 artifacts/
 .artifacts/
+
+__pycache__/
+*.pyc

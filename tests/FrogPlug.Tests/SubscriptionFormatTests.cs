@@ -6,11 +6,13 @@ public class SubscriptionFormatTests
 {
     [Theory]
     [InlineData("Hiddify/2.5")]
+    [InlineData("Hiddify/5.9.15")]
     [InlineData("Happ/3")]
     [InlineData("NekoBox")]
     public void FullSubscriptionNeverSelectsSingleJsonProfile(string agent)
     {
         Assert.Null(SubscriptionService.SelectJsonFormat("links", agent));
+        Assert.Null(SubscriptionService.SelectJsonFormat("balance", agent));
     }
 
     [Theory]

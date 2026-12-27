@@ -64,12 +64,20 @@ public sealed class HysteriaManager(
         }
 
         files.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
-        await files.WriteTextAsync(ConfigPath, content, cancellationToken);
-        await runner.RunAsync("chmod", ["600", ConfigPath], TimeSpan.FromSeconds(10), cancellationToken);
-        if (string.Equals(options.Value.ServiceMode, "systemd", StringComparison.OrdinalIgnoreCase))
+        var staging = ConfigPath + ".new";
+        try
         {
-            // Служба Hysteria запускается от отдельного пользователя, а агент пишет конфиг от root.
-            await runner.RunAsync("chown", ["frogplug:frogplug", ConfigPath], TimeSpan.FromSeconds(10), cancellationToken);
+            await files.WriteTextAsync(staging, content, cancellationToken);
+            if ((await runner.RunAsync("chmod", ["600", staging], TimeSpan.FromSeconds(10), cancellationToken)).ExitCode != 0)
+                return new HysteriaApplyResult(false, "Не удалось ограничить доступ к конфигурации Hysteria2");
+            if (string.Equals(options.Value.ServiceMode, "systemd", StringComparison.OrdinalIgnoreCase) &&
+                (await runner.RunAsync("chown", ["frogplug:frogplug", staging], TimeSpan.FromSeconds(10), cancellationToken)).ExitCode != 0)
+                return new HysteriaApplyResult(false, "Не удалось настроить владельца конфигурации Hysteria2");
+            files.MoveFile(staging, ConfigPath, true);
+        }
+        finally
+        {
+            files.DeleteFile(staging);
         }
 
         var result = await services.RestartAsync("hysteria", cancellationToken);

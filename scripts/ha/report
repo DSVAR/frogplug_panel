@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+"""Aggregate MAIN checks. Times in ms, failed requests tracked separately."""
+import collections, math, subprocess, sys
+hours = int(sys.argv[1]) if len(sys.argv)>1 else 24
+if not 1 <= hours <= 720:
+    raise SystemExit("use 1..720 hours")
+logs = subprocess.check_output(["journalctl","-u","fp-profile-check","-o","cat","--since",f"{hours} hours ago"], text=True)
+samples = collections.defaultdict(list)
+failures = collections.Counter()
+for line in logs.splitlines():
+    if not line.startswith("profile="):
+        continue
+    a = dict(field.split("=",1) for field in line.split() if "=" in field)
+    k = a["profile"],a["test"]
+    if a["ok"]=="0":
+        failures[k]+=1
+    else:
+        samples[k].append(float(a.get("total",a.get("ready","0")))*1000)
+print("profile      test              OK failed   p50   p95   max")
+for k in sorted(set(samples)|set(failures)):
+    values=sorted(samples[k])
+    def percentile(q):
+        return str(round(values[math.ceil(q*len(values))-1])) if values else "-"
+    print(f"{k[0]:12} {k[1]:14} {len(values):5} {failures[k]:6} {percentile(.5):>5} {percentile(.95):>5} {percentile(1):>5}")

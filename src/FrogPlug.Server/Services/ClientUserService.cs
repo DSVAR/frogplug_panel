@@ -241,7 +241,7 @@ public sealed class ClientUserService(AppDbContext db, TimeProvider time, AuditS
 {
     public async Task<List<ClientUser>> List(string? search = null, ClientStatus? status = null)
     {
-        var users = await db.ClientUsers.OrderBy(item => item.Name).ToListAsync();
+        var users = await db.ClientUsers.AsNoTracking().OrderBy(item => item.Name).ToListAsync();
         var now = UtcNow;
         return users
             .Where(item => string.IsNullOrWhiteSpace(search) || item.Name.Contains(search, StringComparison.OrdinalIgnoreCase))

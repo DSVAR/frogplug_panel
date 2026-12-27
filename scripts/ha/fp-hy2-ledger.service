@@ -1,0 +1,25 @@
+[Unit]
+Description=Apply Hysteria2 traffic after a completed FrogPlug panel poll
+After=docker.service fp-hy2-next.service
+ConditionPathExists=/etc/frogplug-node/hysteria/cascade-traffic.json
+
+[Service]
+Type=oneshot
+Environment=HY2_SCOPE=--service-only
+EnvironmentFile=-/usr/local/lib/frogplug-ha/next/ledger.env
+BindPaths=/var/lib/docker/volumes/docker_panel-data/_data:/run/fp-hy2-panel
+ReadWritePaths=/run/fp-hy2-panel
+ExecStart=/usr/bin/setpriv --reuid=10001 --regid=10001 --clear-groups /usr/bin/python3 -IB /usr/local/lib/frogplug-ha/next/hy2_ledger.py $HY2_SCOPE
+TimeoutStartSec=12
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=64M
+LimitCORE=0

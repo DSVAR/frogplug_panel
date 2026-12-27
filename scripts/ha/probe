@@ -1,0 +1,181 @@
+#!/usr/bin/python3
+"""Real TLS/XHTTP/Hysteria downloads via MAIN. Never log credentials."""
+import base64, urllib.parse as url, urllib.request as request
+import socket, concurrent.futures, json, os, sqlite3, subprocess as sp, tempfile, time
+from pathlib import Path
+
+def probe(item):
+    name, port = item
+    start = time.monotonic()
+    proxy = ["--proxy", f"socks5h://127.0.0.1:{port}", "--noproxy", ""] if port else ["--noproxy","*"]
+    while port:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=.3):
+                break
+        except OSError:
+            if time.monotonic()-start > 10:
+                print(f"profile={name} test=local_listener ok=0", flush=True)
+                return False
+            time.sleep(.15)
+    if port:
+        print(f"profile={name} test=local_listener ready={time.monotonic()-start:.3f} ok=1",flush=True)
+    for target, url, size in [
+        ("download", "https://speed.cloudflare.com/__down?bytes=65536", 65536),
+        ("gstatic", "https://www.gstatic.com/generate_204", 0)
+    ]:
+        r = sp.run(["curl", "-q", *proxy,
+                    "-s", "-o", "/dev/null", "-m", "9", "-w",
+                    "%{http_code} %{size_download} %{time_starttransfer} %{time_total}", url],
+                   capture_output=True, text=True, timeout=12)
+        code, count, first, total = r.stdout.split()
+        ok = not r.returncode and code == ("200" if size else "204") and int(count) == size
+        print(f"profile={name} test={target} status={code} bytes={count} first={first} total={total} curl={r.returncode} ok={int(ok)}", flush=True)
+        if target == "download":
+            passed = ok
+    return passed and ok
+
+CASCADE_PORT = 18443
+# Keep the signed-in test user local. Never follow a redirect with the subscription path.
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def subscriptions(token):
+    config = sp.check_output(["docker", "inspect", "-f", "{{json .Config.Env}}", "docker-panel-1"],
+                             stderr=sp.DEVNULL, timeout=3)
+    env = dict(item.split("=", 1) for item in json.loads(config))
+    prefix = (env.get("SubscriptionPath") or env.get("PanelPath") or "").rstrip("/")
+    opener = request.build_opener(request.ProxyHandler({}), NoRedirect())
+    for fmt in ("links", "balance"):
+        path = "/sub/" + url.quote(token, safe="") + "?format=" + fmt
+        with opener.open("http://127.0.0.1:5280" + prefix + path, timeout=3) as req:
+            body = base64.b64decode(req.read(262144).strip(), validate=True)
+        yield [url.urlsplit(s) for s in body.decode().splitlines() if s]
+
+
+def advertised(links, pair, uid, key, host, address, pin):
+    """Match only the service identity and MAIN, never probe an arbitrary URL."""
+    def own(link):
+        return link.hostname in (host.lower(), address.lower())
+
+    def vless(items, network):
+        candidates = []
+        for link in items:
+            if link.scheme != "vless" or not own(link) or link.username != key:
+                continue
+            q = dict(url.parse_qsl(link.query))
+            if q.get("security") == "tls" and q.get("type") == network and q.get("sni") == host:
+                candidates.append((link, q))
+        (link, q), = candidates
+        tls = dict(serverName=host, alpn=q["alpn"].split(","), fingerprint=q["fp"])
+        stream = dict(network=network, security="tls", tlsSettings=tls)
+        if network == "xhttp":
+            mode = q["mode"]
+            if mode not in ("auto", "packet-up", "stream-up", "stream-one"):
+                raise ValueError()
+            x = dict(path=q["path"], mode=mode)
+            if "extra" in q:
+                extra = json.loads(q["extra"])
+                if set(extra) != {"xmux"} or not isinstance(extra["xmux"], dict):
+                    raise ValueError()
+                x["extra"] = extra
+            stream["xhttpSettings"] = x
+        if not link.port:
+            raise ValueError()
+        return link.hostname, link.port, stream
+
+    hy, = [l for l in links if l.scheme == "hysteria2" and own(l)]
+    q = dict(url.parse_qsl(hy.query))
+    if (url.unquote(hy.netloc.split("@")[0]) != f"{uid}:{key}" or q.get("sni") != host
+            or not pin or q.get("pinSHA256") != pin or not hy.port):
+        raise ValueError()
+    return (hy.hostname, hy.port), vless(links, "tcp"), vless(links, "xhttp"), vless(pair, "xhttp")
+
+
+def check_hysteria_port(actual, legacy, expected):
+    return 1024 <= expected <= 65535 and expected != legacy and actual == expected
+
+
+def main():
+    db = sqlite3.connect("file:/var/lib/docker/volumes/docker_panel-data/_data/frogplug.db?mode=ro", uri=True)
+    uid, key, host, hyport, address, token, pin = db.execute("""SELECT u.Id,u.VlessUuid,n.Domain,n.HysteriaPort,n.Address,u.SubscriptionToken,n.HysteriaPinSha256
+        FROM ClientUsers u JOIN Nodes n ON n.Id=1 WHERE u.Id=? AND u.Name='fp-health'
+        AND u.IsEnabled=1 AND u.AllowHysteria AND u.AllowXhttp AND u.AllowReality""",
+        (int(Path("/usr/local/lib/frogplug-ha/uid").read_text()),)).fetchone()
+    db.close()
+    cfg = json.loads(Path("/etc/frogplug-node/xray/config.json").read_text())
+    inbound = {i["tag"]:i for i in cfg["inbounds"]}
+    ports = {"tls":27881, "xhttp":27882, "hy2-legacy":27883, "hy2-cascade":27886}
+    expected = int(os.environ.get("FP_HY2_CASCADE_PORT", CASCADE_PORT))
+    if not check_hysteria_port(expected, hyport, expected):
+        raise ValueError()
+    ins, outs, rules = [], [], []
+    try:
+        full, pair = subscriptions(token)
+        hy_target, tls, xhttp, balance = advertised(full, pair, uid, key, host, address, pin)
+        valid = check_hysteria_port(hy_target[1], hyport, expected)
+        print(f"profile=subscription test=hy2_port port={hy_target[1]} expected={expected} ok={int(valid)}", flush=True)
+        ports["balance-xhttp"] = 27887
+        profiles = {"tls":tls, "xhttp":xhttp, "balance-xhttp":balance}
+    except Exception:
+        # Keep doing independent checks even when the panel cannot issue profiles.
+        valid = False
+        print("profile=subscription test=hy2_port ok=0", flush=True)
+        hy_target = (host, expected)
+        tls = dict(serverName=host)
+        x = inbound["vless-xhttp"]["streamSettings"]["xhttpSettings"]
+        profiles = {
+            "tls": (host, inbound["vless-tls"]["port"], dict(network="tcp",security="tls",tlsSettings=tls)),
+            "xhttp": (host, 443, dict(network="xhttp",security="tls",tlsSettings=tls,
+                                      xhttpSettings=dict(path=x["path"],mode=x.get("mode") or "auto")))}
+    for mode, (dest, port, stream) in profiles.items():
+        vnext = dict(address=dest, port=port, users=[dict(id=key, encryption="none")])
+        outs.append(dict(tag=mode, protocol="vless", settings=dict(vnext=[vnext]), streamSettings=stream))
+        ins.append(dict(tag=mode, listen="127.0.0.1", port=ports[mode], protocol="socks", settings=dict(auth="noauth")))
+        rules.append(dict(type="field", inboundTag=[mode], outboundTag=mode))
+    for mode, node, port in [("nd",3,27884), ("de",4,27885)]:
+        out = next(o for o in cfg["outbounds"] if o["tag"] == f"node-{node}")
+        ports[mode] = port
+        ins.append(dict(tag=mode, listen="127.0.0.1", port=port, protocol="socks", settings=dict(auth="noauth")))
+        outs.append(out)
+        rules.append(dict(type="field", inboundTag=[mode], outboundTag=out["tag"]))
+    ports["main-direct"] = None
+    xr = dict(log=dict(loglevel="none"), inbounds=ins, outbounds=outs, routing=dict(rules=rules))
+    tasks = [("xray", "/opt/fp-transports/xray", ["run","-c"], xr)]
+    for name, dest, port in [("hy2-legacy", host, hyport), ("hy2-cascade", hy_target[0], expected)]:
+        tls = dict(sni=host)
+        if pin:
+            tls["pinSHA256"] = pin
+        hy = dict(server=f"{dest}:{port}", auth=f"{uid}:{key}", tls=tls,
+                  socks5=dict(listen=f"127.0.0.1:{ports[name]}"))
+        print(f"endpoint={name} port={port}",flush=True)
+        tasks.append((name, "/usr/local/lib/frogplug-ha/hysteria", ["client","-c"], hy))
+    procs = []
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            for label, binary, args, data in tasks:
+                file = Path(tmp, label+".json")
+                file.write_text(json.dumps(data))
+                os.chown(file,65534,65534)
+                os.chmod(file,0o400)
+                os.chmod(tmp,0o711)
+                procs.append(sp.Popen([binary,*args,str(file)],user=65534,group=65534,extra_groups=[],
+                    stdout=sp.DEVNULL,stderr=sp.DEVNULL))
+            with concurrent.futures.ThreadPoolExecutor(len(ports)) as pool:
+                results = list(pool.map(probe, ports.items()))
+            return valid and all(results) and all(p.poll() is None for p in procs)
+        finally:
+            for p in procs:
+                p.terminate()
+                try: p.wait(timeout=2)
+                except sp.TimeoutExpired: p.kill(); p.wait()
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        healthy = main()
+    except Exception as exc:
+        print(f"profile=monitor test=run error={type(exc).__name__} ok=0", flush=True)
+        healthy = False
+    raise SystemExit(0 if healthy else 1)

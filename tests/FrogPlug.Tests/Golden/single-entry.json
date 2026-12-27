@@ -8,7 +8,8 @@
     "tag": "api",
     "services": [
       "StatsService",
-      "HandlerService"
+      "HandlerService",
+      "RoutingService"
     ]
   },
   "stats": {},

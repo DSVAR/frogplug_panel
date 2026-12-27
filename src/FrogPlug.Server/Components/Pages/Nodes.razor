@@ -42,7 +42,7 @@
         <tbody>
             @foreach (var node in Items)
             {
-                <tr>
+                <tr @key="node.Id">
                     <td>
                         <a class="node-link" href="nodes/@node.Id">
                             <CountryBadge Country="@node.Country" />
@@ -85,16 +85,14 @@
                                 Подключить
                             </button>
                             <a class="small-button" href="nodes/@node.Id">Состояние</a>
-                            <details class="node-actions-more">
-                                <summary>Обслуживание</summary>
-                                <div class="action-buttons node-actions-menu">
-                                    <button class="small-button" type="button" @onclick="(() => ApplyConfig(node))">Применить конфигурацию</button>
-                                    <button class="small-button" type="button" @onclick="(() => OpenXrayUpdate(node))">Обновить Xray</button>
-                                    <button class="small-button" type="button" @onclick="(() => UpdateGeo(node))">Обновить geo-данные</button>
-                                    <button class="small-button" type="button" @onclick="(() => OpenConfig(node))">Посмотреть конфигурацию</button>
-                                    <button class="small-button danger-button" type="button" @onclick="(() => AskDelete(node))">Удалить ноду</button>
-                                </div>
-                            </details>
+                            <button type="button" class="small-button" popovertarget="node-actions-@node.Id">Обслуживание ⌄</button>
+                            <div id="node-actions-@node.Id" class="action-menu" popover="auto" role="group" aria-label="Обслуживание @node.Name">
+                                <button type="button" @onclick="(() => ApplyConfig(node))">Применить конфигурацию</button>
+                                <button type="button" @onclick="(() => OpenXrayUpdate(node))">Обновить Xray</button>
+                                <button type="button" @onclick="(() => UpdateGeo(node))">Обновить geo-данные</button>
+                                <button type="button" @onclick="(() => OpenConfig(node))">Посмотреть конфигурацию</button>
+                                <button class="danger" type="button" @onclick="(() => AskDelete(node))">Удалить ноду</button>
+                            </div>
                         </div>
                     </td>
                 </tr>

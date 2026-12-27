@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll the parallel Hysteria2 ledger
+
+[Timer]
+OnActiveSec=3s
+OnUnitInactiveSec=14s
+AccuracySec=1s
+Unit=fp-hy2-ledger.service
+
+[Install]
+WantedBy=timers.target

@@ -63,6 +63,60 @@ public sealed class XrayManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Dynamic_user_update_revokes_then_updates_routes_then_admits_without_restart()
+    {
+        var before = """
+            {"api":{"services":["RoutingService","HandlerService"]},
+             "inbounds":[{"tag":"vless-tls","listen":"127.0.0.1","port":16905,"protocol":"vless",
+             "settings":{"clients":[{"email":"u1","id":"old"}]}}],
+             "routing":{"rules":[{"type":"field","user":["u1"],"outboundTag":"direct"}]}}
+            """;
+        var after = before.Replace("u1","u2").Replace("old","new");
+        await File.WriteAllTextAsync(ConfigPath, before);
+        _runner.Outputs["xray api rmu"] = "Removed 1 user(s) in total.";
+        _runner.Outputs["xray api adrules"] = "{}";
+        _runner.Outputs["xray api adu"] = "Added 1 user(s) in total.";
+        var manager = CreateManager();
+        Assert.True((await manager.ApplyAsync(after, CancellationToken.None)).Success);
+        Assert.Equal(["xray api rmu","xray api adrules","xray api adu"], _runner.Commands);
+        Assert.Equal(after, await File.ReadAllTextAsync(ConfigPath));
+        Assert.False(File.Exists(ConfigPath + ".users.json"));
+        _runner.Outputs["xray api adu"] = "Added 0 user(s) in total.";
+        Assert.False((await manager.ApplyAsync(before, CancellationToken.None)).Success);
+        Assert.DoesNotContain("systemctl restart xray", _runner.Commands);
+        Assert.Equal(after, await File.ReadAllTextAsync(ConfigPath));
+        Assert.True(File.Exists(ConfigPath + ".pending-users"));
+        _runner.Outputs["xray api inbounduser"] = """{"users":[]}""";
+        _runner.Outputs["xray api adu"] = "Added 1 user(s) in total.";
+        _runner.Commands.Clear();
+        Assert.True((await CreateManager().ApplyAsync(after, CancellationToken.None)).Success);
+        Assert.Equal(["xray api inbounduser","xray api adrules","xray api adu"], _runner.Commands);
+        Assert.False(File.Exists(ConfigPath + ".pending-users"));
+    }
+
+    [Fact]
+    public async Task Hysteria_totals_are_independent_of_main_xray_reset()
+    {
+        _runner.Output = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "statsquery.json"));
+        var path = Path.Combine(_directory, "cascade-traffic.json");
+        await File.WriteAllTextAsync(path, """
+            {"Epoch":"12345678901234567890123456789012","Users":{"u1":{"Up":39,"Down":75}}}
+            """);
+        var manager = CreateManager();
+        foreach (var reset in new[] { false, true, true })
+        {
+            var totals = await manager.GetStatsAsync(reset, CancellationToken.None);
+            Assert.Equal(75, totals.Hysteria!.Users["u1"].Down);
+            Assert.Equal(39, totals.Hysteria.Users["u1"].Up);
+            Assert.Equal(5000, totals.Users["u1"].Down);
+        }
+        await File.WriteAllTextAsync(path, "{");
+        var partial = await manager.GetStatsAsync(true, CancellationToken.None);
+        Assert.Null(partial.Hysteria);
+        Assert.Equal(5000, partial.Users["u1"].Down);
+    }
+
+    [Fact]
     public async Task Stats_with_reset_passes_reset_flag_and_parses_output()
     {
         _runner.Output = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Fixtures", "statsquery.json"));
@@ -86,7 +140,8 @@ public sealed class XrayManagerTests : IDisposable
         var options = new AgentOptions
         {
             XrayBinary = "xray",
-            XrayConfigPath = ConfigPath
+            XrayConfigPath = ConfigPath,
+            HysteriaUsagePath = Path.Combine(_directory, "cascade-traffic.json")
         };
         return new XrayManager(Options.Create(options), _runner, new PhysicalFileSystem());
     }
@@ -100,6 +155,7 @@ public sealed class XrayManagerTests : IDisposable
         public IReadOnlyList<string> LastArguments { get; private set; } = [];
 
         public string Output { get; set; } = string.Empty;
+        public Dictionary<string, string> Outputs { get; } = new();
 
         public void Fail(string command, string error)
         {
@@ -130,7 +186,7 @@ public sealed class XrayManagerTests : IDisposable
                 return Task.FromResult(new CommandResult(1, string.Empty, failure.Error));
             }
 
-            return Task.FromResult(new CommandResult(0, Output, string.Empty));
+            return Task.FromResult(new CommandResult(0, Outputs.GetValueOrDefault(key, Output), string.Empty));
         }
     }
 }

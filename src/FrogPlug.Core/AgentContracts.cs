@@ -113,7 +113,11 @@ public sealed record HysteriaApplyRequest(
 
 public sealed record HysteriaApplyResult(bool Success, string? Error = null, string? PinSha256 = null);
 
-public sealed record TrafficStats(Dictionary<string, TrafficStat> Users, Dictionary<string,TrafficStat>? Telegram = null);
+public sealed record TrafficStats(Dictionary<string, TrafficStat> Users, Dictionary<string,TrafficStat>? Telegram = null,
+    HysteriaUsage? Hysteria = null);
+
+// Unlike the main Xray deltas, these totals survive API reads and listener restarts.
+public sealed record HysteriaUsage(string Epoch, Dictionary<string, TrafficStat> Users);
 
 public sealed record TrafficStat(long Up, long Down);
 

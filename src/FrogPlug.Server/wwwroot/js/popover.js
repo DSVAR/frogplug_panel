@@ -1,47 +1,51 @@
-window.fluxPopover = {
-    watchers: new WeakMap(),
-    getPosition(anchorId, menuId) {
-        const button = document.getElementById(anchorId);
-        const menu = document.getElementById(menuId);
-        if (!button || !menu) {
-            return { left: 8, top: 8 };
-        }
+(() => {
+    const selector = ".action-menu[popover]";
+    const edge = 12;
+    const gap = 6;
 
-        const rect = button.getBoundingClientRect();
-        const menuRect = menu.getBoundingClientRect();
-        const width = menuRect.width;
-        const height = menuRect.height;
-        const left = Math.min(
-            Math.max(8, rect.right - width),
-            window.innerWidth - width - 8);
-        const top = rect.bottom + 6 + height <= window.innerHeight
-            ? rect.bottom + 6
-            : Math.max(8, rect.top - height - 6);
-        return { left, top };
-    },
-    watch(dotnet) {
-        const close = () => dotnet.invokeMethodAsync("CloseMenuFromViewport");
-        const previous = this.watchers.get(dotnet);
-        if (previous) {
-            window.removeEventListener("scroll", previous, true);
-            window.removeEventListener("resize", previous);
-        }
-
-        this.watchers.set(dotnet, close);
-        window.addEventListener("scroll", close, true);
-        window.addEventListener("resize", close);
-    },
-    unwatch(dotnet) {
-        const close = this.watchers.get(dotnet);
-        if (!close) {
-            return;
-        }
-
-        window.removeEventListener("scroll", close, true);
-        window.removeEventListener("resize", close);
-        this.watchers.delete(dotnet);
-    },
-    focus(id) {
-        document.getElementById(id)?.focus();
+    function position(menu) {
+        if (!menu.matches(":popover-open")) return;
+        const trigger = menu.previousElementSibling;
+        if (!trigger?.isConnected) return menu.hidePopover();
+        const rect = trigger.getBoundingClientRect();
+        const view = window.visualViewport;
+        const left = (view?.offsetLeft ?? 0) + edge;
+        const top = (view?.offsetTop ?? 0) + edge;
+        const right = left + (view?.width ?? document.documentElement.clientWidth) - 2 * edge;
+        const bottom = top + (view?.height ?? document.documentElement.clientHeight) - 2 * edge;
+        menu.style.maxWidth = Math.max(0, right - left) + "px";
+        menu.style.maxHeight = "none";
+        const size = menu.getBoundingClientRect();
+        const below = bottom - rect.bottom - gap;
+        const above = rect.top - gap - top;
+        const up = below < size.height && above > below;
+        const available = Math.max(0, up ? above : below);
+        menu.style.maxHeight = available + "px";
+        menu.style.left = Math.max(left, Math.min(rect.right - size.width, right - size.width)) + "px";
+        menu.style.top = (up ? rect.top - gap - Math.min(size.height, available) : rect.bottom + gap) + "px";
     }
-};
+
+    document.addEventListener("beforetoggle", event => {
+        const menu = event.target;
+        if (event.newState !== "open" || !menu.matches(selector)) return;
+        requestAnimationFrame(() => {
+            position(menu);
+            menu.scrollTop = 0;
+        });
+    }, true);
+
+    document.addEventListener("click", event => {
+        const menu = event.target.closest(".action-menu[popover] button")?.closest(selector);
+        if (menu?.matches(":popover-open")) menu.hidePopover();
+    }, true);
+
+    document.addEventListener("scroll", event => {
+        const menu = document.querySelector(selector + ":popover-open");
+        if (menu && !menu.contains(event.target)) menu.hidePopover();
+    }, true);
+
+    const reposition = () => document.querySelectorAll(selector + ":popover-open").forEach(position);
+    window.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("scroll", reposition);
+})();

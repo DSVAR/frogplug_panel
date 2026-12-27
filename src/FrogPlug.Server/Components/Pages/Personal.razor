@@ -57,9 +57,19 @@ else
             <button type="button" class="personal-button" data-copy-target="subscription-url">Копировать подписку</button>
         </section>
         <section class="personal-section personal-qr-section">
-            <h2>QR-код подписки · профилей в списке @ProtocolLinks.Count</h2>
+            <h2>QR-код общей подписки · профилей в списке @ProtocolLinks.Count</h2>
             <div class="personal-qr">@((MarkupString)QrSvg.Generate(AllProfilesUrl))</div>
             <p>Откройте Hiddify → «+» → «Сканировать QR».</p>
+            @if (ProtocolLinks.Any(item => item.BalanceMember))
+            {
+                <h2>Balance для Hiddify</h2>
+                <p>Скопируйте ссылку «TLS и XHTTP» или откройте её QR-код ниже. Добавьте подписку отдельно в Hiddify. Перед выбором balance или lowest проверьте, что в списке только два VLESS на одной ноде.</p>
+                <PersonalLinkRow Badge="Balance" Title="TLS и XHTTP" Link="@($"{SubscriptionUrl}?format={SubscriptionService.BalanceFormat}")" />
+                @if (ProtocolLinks.Any(item => item.Protocol == SubscriptionLinkProtocol.Hysteria))
+                {
+                    <p>В общей подписке balance может направлять соединения и через Hysteria2. Для аварийного подключения выберите Hysteria2 вручную в общей подписке или добавьте его по отдельной ссылке ниже.</p>
+                }
+            }
             @if (ShowDirectProfile)
             {
                 <details>

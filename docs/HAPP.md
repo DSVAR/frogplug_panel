@@ -339,7 +339,7 @@ MAIN 8069 и ND 7634 пакета, нулевые потери захвата н
 Метаданные чистого захвата (пользовательский payload не сохранён):
 - MAIN `/tmp/fp-carrier-headers-6bp1svsr/main.jsonl.gz` и `nd.jsonl.gz`.
 - ND `/tmp/fp-carrier-headers-7j4u6sbu/nd.jsonl.gz`.
-- Локально `C:\Users\Dava\Documents\Codex\2026-11-26\new-chat\nd-clean-carrier-headers.jsonl.gz`.
+- Локально `nd-clean-carrier-headers.jsonl.gz`.
 Анализатор в том же локальном каталоге: `analyze_carrier_headers.py`.
 Последние диагностические Xray и tcpdump завершены; рабочие SSH active.
 

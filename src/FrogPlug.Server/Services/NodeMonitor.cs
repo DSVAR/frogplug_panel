@@ -114,6 +114,29 @@ public sealed class NodeMonitor(
                 updates[name]=diff;
             }
         }
+        if (stats.Hysteria is { Users: not null } usage && Guid.TryParseExact(usage.Epoch, "N", out var epoch))
+        {
+            foreach (var (name, value) in usage.Users)
+            {
+                if (!TryGetUserId(name, out var id) || id <= 0 || name != $"u{id}" ||
+                    value is not { Up: >= 0, Down: >= 0 }) continue;
+                var key = $"Hy2Traffic:{node.Id}:{epoch:N}:{name}";
+                var checkpoint = await db.Settings.FindAsync(key);
+                long up = 0, down = 0;
+                if (checkpoint != null)
+                {
+                    var fields = checkpoint.Value?.Split(',');
+                    if (fields is not { Length: 2 } || !long.TryParse(fields[0], out up) ||
+                        !long.TryParse(fields[1], out down) || up < 0 || down < 0) continue;
+                }
+                // Ignore stale or repeated observations. A fresh ledger gets a new epoch.
+                if (value.Up < up || value.Down < down || (value.Up == up && value.Down == down)) continue;
+                if (checkpoint == null) db.Settings.Add(checkpoint = new Setting { Key = key });
+                checkpoint.Value = $"{value.Up},{value.Down}";
+                var main = updates.GetValueOrDefault(name, new TrafficStat(0, 0));
+                updates[name] = new TrafficStat(main.Up + (value.Up - up), main.Down + (value.Down - down));
+            }
+        }
         foreach (var pair in updates)
         {
             if (!TryGetUserId(pair.Key, out var userId))

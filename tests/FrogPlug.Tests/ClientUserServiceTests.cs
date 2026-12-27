@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using FrogPlug.Server.Data;
 using FrogPlug.Server.Services;
+using Microsoft.EntityFrameworkCore;
 
 namespace FrogPlug.Tests;
 
@@ -88,6 +89,26 @@ public sealed class ClientUserServiceTests
         await fixture.Db.SaveChangesAsync();
         await fixture.Clients.ResetTraffic(user.Id);
         Assert.Equal(0, user.UsedUploadBytes + user.UsedDownloadBytes);
+    }
+
+    [Fact]
+    public async Task List_returns_fresh_activity_and_traffic_after_external_update()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var user = await fixture.Clients.Create(new ClientUserInput("alice", null));
+        var first = Assert.Single(await fixture.Clients.List());
+        Assert.Null(first.LastActivityAt);
+
+        var updatedAt = fixture.Clock.GetUtcNow().UtcDateTime.AddMinutes(2);
+        await fixture.Db.ClientUsers
+            .Where(item => item.Id == user.Id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.LastActivityAt, updatedAt)
+                .SetProperty(item => item.UsedDownloadBytes, 12345L));
+
+        var refreshed = Assert.Single(await fixture.Clients.List());
+        Assert.Equal(updatedAt, refreshed.LastActivityAt);
+        Assert.Equal(12345L, refreshed.UsedDownloadBytes);
     }
 
     private static ClientUser NewUser()

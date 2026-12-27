@@ -20,6 +20,7 @@ public sealed class AgentOptions
     public string SubscriptionPath { get; set; } = string.Empty;
     public string TgWebBinary { get; set; } = "/usr/local/bin/tproxy-server";
     public string HysteriaBinary { get; set; } = "/usr/local/bin/hysteria";
+    public string HysteriaUsagePath { get; set; } = "/etc/hysteria/cascade-traffic.json";
 }
 
 public static class KestrelConfiguration

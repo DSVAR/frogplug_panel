@@ -90,7 +90,8 @@ proxy_for -5 91.108.56.176:8888;
                         name = account.Name,
                         secret = TgWebLinks.NormalizeSecret(account.Secret),
                         backend = $"127.0.0.1:{request.BackendPort}",
-                        carrier_mode = "https"
+                        // Separate HTTP/2 polls keep large media transfers off the control stream.
+                        carrier_mode = personal ? "https-lanes" : "https"
                     })
             }) + "\n";
             var mtProxyScript = MtProxyConfigBuilder.BuildStartScript(

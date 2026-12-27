@@ -235,6 +235,7 @@ public static class XrayConfigBuilder
             },
             new { tag = "block", protocol = "blackhole" }
         };
+        var mediaOutbounds = new Dictionary<string, object>();
         foreach (var target in targets)
         {
             var id = int.Parse(target[5..]);
@@ -275,7 +276,7 @@ public static class XrayConfigBuilder
                 });
                 continue;
             }
-            outbounds.Add(new
+            var cascade = new
             {
                 tag = target,
                 protocol = "vless",
@@ -313,7 +314,13 @@ public static class XrayConfigBuilder
                         fingerprint = node.RealityFingerprint
                     }
                 }
-            });
+            };
+            outbounds.Add(cascade);
+            mediaOutbounds[target] = new
+            {
+                tag = "ig-" + target, cascade.protocol, cascade.settings, cascade.streamSettings,
+                mux = new { cascade.mux.enabled, cascade.mux.concurrency, cascade.mux.xudpConcurrency, xudpProxyUDP443 = "allow" }
+            };
         }
 
         var stickyGroups = BuildStickyExitGroups(exitBalanceStrategy, rolePools, activeUsers);
@@ -328,7 +335,7 @@ public static class XrayConfigBuilder
                         tag = group.Tag,
                         selector = new[] { $"node-{group.Primary.Id}" },
                         fallbackTag = $"node-{group.Fallback.Id}",
-                        strategy = (object)new { type = "leastPing" }
+                        strategy = BalanceStrategy("leastLoad", 1)
                     });
                 }
 
@@ -396,6 +403,43 @@ public static class XrayConfigBuilder
             routingRules.AddRange(ExpandStickyExitRule(ToDefaultExitRule(ResolveRouteTarget("role:Exit", self, enabledNodes, rolePools)), stickyGroups));
         }
 
+        // Separate tags keep the default UDP/443 policy on all non-Instagram destinations.
+        // Keep the original rule order, user affinity and fallback on both exits.
+        if (stickyGroups.Length > 0 && stickyGroups.All(g =>
+            mediaOutbounds.ContainsKey($"node-{g.Primary.Id}") && mediaOutbounds.ContainsKey($"node-{g.Fallback.Id}")))
+        {
+            var stickyTags = stickyGroups.Select(g => g.Tag).ToHashSet();
+            var hasInstagram = routingRules.OfType<RoutingObject>().Any(r =>
+                r.balancerTag != null && stickyTags.Contains(r.balancerTag) && r.domain?.Any(IsInstagramDomain) == true);
+            if (hasInstagram)
+            {
+                var mediaPools = balancers.Where(b => stickyTags.Contains(b.tag)).Select(b => new
+                {
+                    tag = "ig-" + b.tag,
+                    selector = b.selector.Select(tag => "ig-" + tag).ToArray(),
+                    fallbackTag = "ig-" + b.fallbackTag,
+                    b.strategy
+                }).ToArray();
+                balancers = [.. balancers, .. mediaPools];
+                foreach (var tag in mediaPools.SelectMany(b => b.selector.Append(b.fallbackTag)).Distinct())
+                    outbounds.Add(mediaOutbounds[tag[3..]]);
+                for (int i = routingRules.Count - 1; i >= 0; i--)
+                {
+                    if (routingRules[i] is not RoutingObject r || r.balancerTag == null || !stickyTags.Contains(r.balancerTag))
+                        continue;
+                    var domains = r.domain?.Where(IsInstagramDomain).ToArray();
+                    if (r.port?.Split(',').Contains("443") == true || r.inboundTag != null)
+                        domains = InstagramQuicDomains;
+                    if (domains is { Length: > 0 })
+                    {
+                        routingRules.Insert(i, r with { network = "udp", port = "443", domain = domains, balancerTag = "ig-" + r.balancerTag });
+                        if (r.port?.Split(',').Contains("443") == true || r.inboundTag != null)
+                            routingRules.Insert(i + 1, r with { network = "udp", port = "443", domain = null, ip = InstagramQuicIps, balancerTag = "ig-" + r.balancerTag });
+                    }
+                }
+            }
+        }
+
         var routing = new Dictionary<string, object>
         {
             ["domainStrategy"] = "IPIfNonMatch",
@@ -415,7 +459,7 @@ public static class XrayConfigBuilder
                 error = "/var/lib/frogplug/logs/xray-error.log"
             },
             // Статистика трафика и API ядра.
-            ["api"] = new { tag = "api", services = new[] { "StatsService", "HandlerService" } },
+            ["api"] = new { tag = "api", services = new[] { "StatsService", "HandlerService", "RoutingService" } },
             ["stats"] = new { },
             ["policy"] = new
             {
@@ -452,7 +496,7 @@ public static class XrayConfigBuilder
         return JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
     }
 
-    private static object BalanceStrategy(string strategy) => strategy switch
+    private static object BalanceStrategy(string strategy, int expected = 2) => strategy switch
     {
         "roundRobin" or "leastPing" => new { type = strategy },
         // leastPing ignores failed samples when calculating latency. A fast but
@@ -461,7 +505,7 @@ public static class XrayConfigBuilder
         _ => new
         {
             type = "leastLoad",
-            settings = new { expected = 2, maxRTT = "3s", tolerance = 0.25 }
+            settings = new { expected, maxRTT = "3s", tolerance = 0.25 }
         }
     };
 
@@ -719,8 +763,40 @@ public static class XrayConfigBuilder
 
     private sealed record StickyExitGroup(string Tag, NodeSpec Primary, NodeSpec Fallback, string[] Users);
 
+    // Keep hostnames scoped to Instagram media and the shared Graph API.
+    // Generic Facebook CDNs and netseer telemetry retain their existing policy.
+    private static readonly string[] InstagramQuicDomains =
+    [
+        "domain:instagram.com",
+        "domain:cdninstagram.com",
+        "full:graph.facebook.com",
+        "regexp:^instagram-[a-z0-9-]+[.]fbcdn[.]net$",
+        "regexp:^scontent(-[a-z0-9-]+)?[.]xx[.]fbcdn[.]net$",
+        "regexp:^edge-ig-[a-z0-9-]+[.]facebook[.]com$",
+    ];
+
+    // Use geoip:facebook from geoip.dat so raw Meta video CDN IPs stay covered when QUIC SNI sniffing misses.
+    private static readonly string[] InstagramQuicIps =
+    [
+        "geoip:facebook",
+    ];
+
+    private static bool IsInstagramDomain(string pattern)
+    {
+        if (!pattern.StartsWith("full:") && !pattern.StartsWith("domain:")) return false;
+        var host = pattern[(pattern.IndexOf(':') + 1)..].TrimEnd('.').ToLowerInvariant();
+        return InstagramQuicDomains.Any(rule =>
+            rule.StartsWith("regexp:", StringComparison.Ordinal)
+                ? System.Text.RegularExpressions.Regex.IsMatch(host, rule[7..], System.Text.RegularExpressions.RegexOptions.NonBacktracking)
+                : rule.StartsWith("full:", StringComparison.Ordinal)
+                    ? pattern.StartsWith("full:", StringComparison.Ordinal) && host == rule[5..]
+                    : host == rule[7..] || host.EndsWith("." + rule[7..], StringComparison.Ordinal));
+    }
+
     private sealed record RoutingObject
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? network { get; init; }
         public string type { get; init; } = "field";
         public string? outboundTag { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

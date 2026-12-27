@@ -1,11 +1,102 @@
 using FrogPlug.Core;
 using FrogPlug.Server.Data;
 using FrogPlug.Server.Services;
+using Microsoft.Extensions.Configuration;
 
 namespace FrogPlug.Tests;
 
 public sealed class SubscriptionServiceTests
 {
+    [Fact]
+    public async Task Cascade_port_changes_only_the_advertised_hysteria_endpoint()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.Role |= NodeRole.RuExit;
+        node.HysteriaEnabled = true;
+        node.HysteriaPort = 8443;
+        await fixture.Db.SaveChangesAsync();
+        var user = await fixture.Clients.Create(new ClientUserInput("parallel", null, AllowHysteria: true));
+        var config = new ConfigurationManager();
+        var service = new SubscriptionService(fixture.Db, fixture.Settings, config);
+        var original = await service.GetLinks(user);
+        var pair = await service.Build(user.SubscriptionToken, true);
+        Assert.Contains(original, link => link.Link.StartsWith("hysteria2://") && link.Link.Contains(":8443/?"));
+        config[$"HysteriaCascadePorts:{node.Id}"] = "18443";
+        var updated = await service.GetLinks(user);
+        Assert.Equal(original.Select(l => l.Link.Replace(":8443/?", ":18443/?")), updated.Select(l => l.Link));
+        Assert.Equal(pair.Body, (await service.Build(user.SubscriptionToken, true)).Body);
+        Assert.Equal(8443, node.HysteriaPort);
+    }
+
+    [Fact]
+    public async Task Balance_keeps_one_regular_pair_without_direct_or_emergency_links()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.Role |= NodeRole.RuExit;
+        node.HysteriaEnabled = true;
+        await fixture.Db.SaveChangesAsync();
+        await fixture.Settings.SetDirectRuOnDevice(false);
+        await fixture.Nodes.Create(new NodeInput("second", "198.51.100.15", "NL", NodeRole.Entry, Domain: "second.example.com"));
+        var user = await fixture.Clients.Create(new ClientUserInput("pair", null, AllowHysteria: true));
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+
+        var full = await service.Build(user.SubscriptionToken);
+        var balance = await service.Build(user.SubscriptionToken, balanceOnly: true);
+        var all = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(full.Body)).Split('\n');
+        var pair = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(balance.Body)).Split('\n');
+        Assert.Equal(full.ProfileTitle + " · Balance", balance.ProfileTitle);
+        Assert.Contains(all, line => line.StartsWith("hysteria2://"));
+        Assert.Contains(all, line => line.Contains(DirectProfile.UserUuid(user.VlessUuid).ToString()));
+        Assert.Equal(2, pair.Length);
+        Assert.Contains("type=tcp", pair[0]);
+        Assert.Contains("type=xhttp", pair[1]);
+        Assert.Contains(pair[0], all);
+        Assert.DoesNotContain(all, line => line.Contains("&extra="));
+        var extra = Assert.Single(new Uri(pair[1]).Query.Split('&').Where(p => p.StartsWith("extra=")));
+        Assert.Equal("""{"xmux":{"maxConnections":1,"hMaxRequestTimes":800,"hMaxReusableSecs":1200}}""",
+            Uri.UnescapeDataString(extra["extra=".Length..]));
+        Assert.Contains(pair[1].Replace("&" + extra, ""), all);
+        Assert.All(pair, line =>
+        {
+            Assert.StartsWith($"vless://{user.VlessUuid}@{node.Address}:", line);
+            Assert.Contains("security=tls", line);
+        });
+    }
+
+    [Theory]
+    [InlineData(false, true, MaskMode.OwnDomain)]
+    [InlineData(true, false, MaskMode.OwnDomain)]
+    [InlineData(true, true, MaskMode.ForeignSite)]
+    public async Task Balance_never_substitutes_an_incomplete_or_reality_pair(bool tls, bool xhttp, MaskMode mode)
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var node = await CreateEntryNode(fixture);
+        node.MaskMode = mode;
+        await fixture.Db.SaveChangesAsync();
+        var user = await fixture.Clients.Create(new ClientUserInput("limited", null, AllowReality: tls, AllowXhttp: xhttp));
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+        var result = await service.Build(user.SubscriptionToken, balanceOnly: true);
+        Assert.Empty(result.Body);
+        Assert.NotEmpty((await service.Build(user.SubscriptionToken)).Body);
+    }
+
+    [Fact]
+    public async Task Balance_respects_disabled_users_and_unknown_tokens()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        await CreateEntryNode(fixture);
+        var user = await fixture.Clients.Create(new ClientUserInput("inactive", null));
+        user.IsEnabled = false;
+        await fixture.Db.SaveChangesAsync();
+        var service = new SubscriptionService(fixture.Db, fixture.Settings);
+        Assert.Null((await service.Build("bad-token", balanceOnly: true)).User);
+        var result = await service.Build(user.SubscriptionToken, balanceOnly: true);
+        Assert.DoesNotContain(user.VlessUuid.ToString(), result.Body);
+        Assert.Contains("Подписка неактивна", result.Body);
+    }
+
     [Fact]
     public async Task Happ_routing_uses_existing_subscription_switches()
     {

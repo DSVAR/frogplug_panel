@@ -1,0 +1,48 @@
+#!/usr/bin/python3
+"""needrestart handler. Only touch the requested transport, under a shared lock."""
+import fcntl, os, subprocess as sp, sys, time
+from pathlib import Path
+
+units = ["fp-quic.service", "fp-ws.service"]
+for n in (3, 4):
+    units.extend(f"{base}{n}.service" for base in ("fp-live@", "frogplug-shadow@", "frogplug-cascade-"))
+
+def healthy():
+    try:
+        return sp.run(["/usr/bin/python3", "/usr/local/lib/frogplug-ha/check.py", "live"],
+                      timeout=19, stdout=sp.DEVNULL).returncode == 0
+    except sp.TimeoutExpired:
+        return False
+
+def roll(unit, dry=False):
+    if unit not in units:
+        raise ValueError("unknown unit")
+    with open("/run/fp-rolling/lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        def active():
+            return sp.run(["systemctl", "is-active", "--quiet", unit]).returncode == 0
+        if not active():
+            return
+        if not healthy() and not healthy():
+            raise SystemExit("Deferred " + unit + ": both exits must pass TCP and DNS")
+        if dry:
+            print("ready", unit)
+            return
+        print("rolling restart", unit, flush=True)
+        sp.run(["systemctl", "try-restart", unit], check=True, timeout=100)
+        for _ in range(5):
+            time.sleep(3)
+            if active() and healthy():
+                print("verified", unit, flush=True)
+                return
+        raise SystemExit("post-check failed: " + unit)
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    Path("/run/fp-rolling").mkdir(mode=0o700, exist_ok=True)
+    if sys.argv[1:] == ["--list"]:
+        print(*units)
+    elif sys.argv[1:] == ["--check"]:
+        roll("fp-live@3.service", True)
+    else:
+        roll(Path(sys.argv[0]).name)
